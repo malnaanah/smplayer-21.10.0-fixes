@@ -1,0 +1,222 @@
+Description: Use the author's local user interface settings as the defaults
+  The default user interface of SMPlayer now matches the local configuration
+  of the author of this package, so that a new installation (or a reset
+  configuration) starts with the same interface.
+ .
+  The settings that are taken from the local configuration are the ones that
+  only affect the appearance and the layout of the main window; the recent
+  files, the playlist contents and the per-file settings are not used.
+ .
+  Toolbars:
+   - The buttons of the main toolbar, of the control widget, of the mini
+     control widget and of the floating control are the ones of the local
+     configuration (including the "Mouse zoom" and "Crop to fill screen"
+     actions of patches 4 and 9).
+   - The icons of all those toolbars are 18x18 pixels (before: 32x32 for the
+     main toolbar, 40x40 for the control widget, 48x48 for the floating
+     control and the Qt default for the mini control widget).
+   - The main toolbar is hidden by default (it can be shown with
+     View > Main toolbar or with F5); the control widget is shown at the
+     bottom of the window.  The mini control widget and the playlist remain
+     hidden, as in the local configuration.
+   - The "Quick access" menu is not added automatically to the control
+     widget anymore, because it is not in the local configuration.  It is
+     still available in the toolbar editor.
+   - The visibility flags used when entering and leaving fullscreen and
+     compact mode are now initialised, so that a hidden main toolbar is not
+     shown again because of an uninitialised value.
+ .
+  Status bar:
+   - The video, format and bitrate information are shown by default (before:
+     hidden).  The frame counter remains hidden, and the time is shown as
+     total time, in seconds (not milliseconds).
+ .
+  Appearance:
+   - The default icon set is the "Classic" one (empty iconset), the same as
+     in the local configuration (before: "H2O").
+   - The default Qt style is "Breeze" (before: "Fusion").  If the Breeze
+     style is not available, Qt falls back to its default style.
+   - The default main window size is 676x699, taken from the saved window
+     geometry of the local configuration.  The window position is not taken
+     because it depends on the screen.
+Author: smplayer-fixes
+---
+--- a/src/defaultgui.cpp
++++ b/src/defaultgui.cpp
+@@ -57,6 +57,12 @@
+ 
+ DefaultGui::DefaultGui( QWidget * parent, Qt::WindowFlags flags )
+ 	: BaseGuiPlus( parent, flags )
++	, fullscreen_toolbar1_was_visible(false)
++	, compact_toolbar1_was_visible(false)
++#ifdef LANGUAGE_TOOLBAR
++	, fullscreen_toolbar2_was_visible(false)
++	, compact_toolbar2_was_visible(false)
++#endif
+ {
+ 	createStatusBar();
+ 
+@@ -396,7 +402,10 @@
+ 	tba->setShortcut(Qt::Key_F6);
+ #endif
+ 
+-	toolbar1->setIconSize(QSize(32,32));
++	toolbar1->setIconSize(QSize(18,18));
++	// The main toolbar is hidden by default; it can be shown with
++	// View > Main toolbar (or with F5).
++	toolbar1->hide();
+ }
+ 
+ 
+@@ -413,8 +422,10 @@
+ 
+ #if USE_CONFIGURABLE_TOOLBARS
+ 	QStringList controlwidget_mini_actions;
+-	controlwidget_mini_actions << "play_or_pause" << "stop" << "separator" << "rewind1" << "timeslider_action" 
+-                               << "forward1" << "separator" << "mute" << "volumeslider_action";
++	controlwidget_mini_actions << "play_or_pause" << "separator" << "play_prev" << "play_next"
++                               << "separator" << "timeslider_action" << "separator"
++                               << "mute" << "separator" << "video_equalizer"
++                               << "mouse_zoom" << "show_playlist";
+ 	controlwidget_mini->setDefaultActions(controlwidget_mini_actions);
+ #else
+ 	controlwidget_mini->addAction(playOrPauseAct);
+@@ -434,6 +445,7 @@
+ 	controlwidget_mini->addAction(volumeslider_action);
+ #endif // USE_CONFIGURABLE_TOOLBARS
+ 
++	controlwidget_mini->setIconSize(QSize(18,18));
+ 	controlwidget_mini->hide();
+ }
+ 
+@@ -450,23 +462,12 @@
+ 
+ #if USE_CONFIGURABLE_TOOLBARS
+ 	QStringList controlwidget_actions;
+-	controlwidget_actions << "play_or_pause" << "stop" << "separator";
+-	#if MINI_ARROW_BUTTONS
+-	controlwidget_actions << "rewindbutton_action";
+-	#else
+-	controlwidget_actions << "rewind3" << "rewind2" << "rewind1";
+-	#endif
+-	controlwidget_actions << "timeslider_action";
+-	#if MINI_ARROW_BUTTONS
+-	controlwidget_actions << "forwardbutton_action";
+-	#else
+-	controlwidget_actions << "forward1" << "forward2" << "forward3";
+-	#endif
+-	controlwidget_actions << "separator" << "fullscreen" << "mute" << "volumeslider_action";
+-
+-	#ifdef ADD_QUICK_ACCESS
+-	controlwidget_actions << "quick_access_menu";
+-	#endif
++	controlwidget_actions << "play_or_pause" << "separator" << "play_prev" << "play_next"
++                         << "separator" << "timelabel_action" << "separator"
++                         << "timeslider_action" << "separator" << "mute"
++                         << "volumeslider_action" << "separator" << "video_equalizer"
++                         << "mouse_zoom" << "auto_zoom" << "separator" << "repeat"
++                         << "show_playlist";
+ 
+ 	controlwidget->setDefaultActions(controlwidget_actions);
+ #else
+@@ -515,7 +516,7 @@
+ 	controlwidget->show();
+ 	*/
+ 
+-	controlwidget->setIconSize(QSize(40,40));
++	controlwidget->setIconSize(QSize(18,18));
+ }
+ 
+ void DefaultGui::createFloatingControl() {
+@@ -529,25 +530,12 @@
+ 
+ #if USE_CONFIGURABLE_TOOLBARS
+ 	QStringList floatingcontrol_actions;
+-	floatingcontrol_actions << "play_or_pause" << "stop" << "separator";
+-	/*
+-	#if MINI_ARROW_BUTTONS
+-	floatingcontrol_actions << "rewindbutton_action";
+-	#else
+-	floatingcontrol_actions << "rewind3" << "rewind2" << "rewind1";
+-	#endif
+-	*/
+-	floatingcontrol_actions << "rewind1";
+-	floatingcontrol_actions << "current_timelabel_action" << "timeslider_action" << "total_timelabel_action";
+-	/*
+-	#if MINI_ARROW_BUTTONS
+-	floatingcontrol_actions << "forwardbutton_action";
+-	#else
+-	floatingcontrol_actions << "forward1" << "forward2" << "forward3";
+-	#endif
+-	*/
+-	floatingcontrol_actions << "forward1";
+-	floatingcontrol_actions << "separator" << "fullscreen" << "mute" << "volumeslider_action";
++	floatingcontrol_actions << "play_or_pause" << "separator" << "play_prev" << "play_next"
++                          << "separator" << "timelabel_action" << "separator"
++                          << "timeslider_action" << "separator" << "mute"
++                          << "volumeslider_action" << "separator" << "video_equalizer"
++                          << "mouse_zoom" << "auto_zoom" << "separator" << "repeat"
++                          << "show_playlist";
+ 	iw->setDefaultActions(floatingcontrol_actions);
+ #else
+ 	/*
+@@ -589,7 +577,7 @@
+ #endif // USE_CONFIGURABLE_TOOLBARS
+ 
+ 	floating_control->setInternalWidget(iw);
+-	iw->setIconSize(QSize(48,48));
++	iw->setIconSize(QSize(18,18));
+ 
+ #if defined(Q_OS_WIN) || defined(Q_OS_OS2)
+ 	// To make work the ESC key (exit fullscreen) and Ctrl-X (close) in Windows and OS2
+@@ -1037,10 +1025,10 @@
+ 
+ 	set->beginGroup( "default_gui");
+ 
+-	viewVideoInfoAct->setChecked(set->value("video_info", false).toBool());
++	viewVideoInfoAct->setChecked(set->value("video_info", true).toBool());
+ 	viewFrameCounterAct->setChecked(set->value("frame_counter", false).toBool());
+-	viewFormatInfoAct->setChecked(set->value("format_info", false).toBool());
+-	viewBitrateInfoAct->setChecked(set->value("bitrate_info", false).toBool());
++	viewFormatInfoAct->setChecked(set->value("format_info", true).toBool());
++	viewBitrateInfoAct->setChecked(set->value("bitrate_info", true).toBool());
+ 	useMillisecondsAct->setChecked(set->value("use_milliseconds", false).toBool());
+ 	displayRemainingTimeAct->setChecked(set->value("display_remaining_time", false).toBool());
+ 	displayTotalTimeAct->setChecked(!displayRemainingTimeAct->isChecked());
+@@ -1078,9 +1066,6 @@
+ 
+ 	{
+ 	QStringList l = set->value("controlwidget/" CONTROLWIDGET_VERSION, controlwidget->defaultActions()).toStringList();
+-	#ifdef ADD_QUICK_ACCESS
+-	if (l.indexOf("quick_access_menu") == -1) l << "quick_access_menu";
+-	#endif
+ 	controlwidget->setActionsFromStringList(l);
+ 	}
+ 
+--- a/src/preferences.cpp
++++ b/src/preferences.cpp
+@@ -409,7 +409,7 @@
+ 
+ #if STYLE_SWITCHING
+ 	#if QT_VERSION >= 0x050000
+-	style = "Fusion";
++	style = "Breeze";
+ 	#else
+ 	style="";
+ 	#endif
+@@ -485,13 +485,13 @@
+ 	allow_video_movement = false;
+ 
+ 	gui = "DefaultGUI";
+-	iconset = "H2O";
++	iconset = "";
+ 
+ 
+ #if USE_MINIMUMSIZE
+ 	gui_minimum_width = 0; // 0 == disabled
+ #endif
+-	default_size = QSize(683, 509);
++	default_size = QSize(676, 699);
+ 
+ #if ALLOW_TO_HIDE_VIDEO_WINDOW_ON_AUDIO_FILES
+ 	hide_video_window_on_audio_files = true;

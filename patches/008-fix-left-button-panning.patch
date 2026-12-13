@@ -1,0 +1,172 @@
+Description: Move the video in mouse zoom mode and restore the original window moving
+ Patch 4 made the left mouse button move (pan) the video while the "Mouse
+ zoom" mode is active.  This patch fixes that behaviour:
+ .
+ - The video is moved with the left button as long as the mouse zoom mode
+   is active, no matter the zoom level.  At 100%, and when the video is
+   smaller than the window, the left button now moves the video instead of
+   the window.
+ .
+ - The pan uses global mouse coordinates, so the video doesn't jump when a
+   pan starts or when the video layer is moved.
+ .
+ - When the mouse zoom mode is off, any pan is cancelled and the left
+   button moves the window, as in the original source.  The window move is
+   delegated to the window manager, which allows moving the window beyond
+   the screen borders and makes edge snapping/tiling possible.  This needs
+   Qt 5.15 or later; on older versions the previous widget move is kept.
+ .
+ This patch also includes the changes of the former patch 9, which dealt
+ with the same problem.
+Author: smplayer-fixes
+---
+--- a/src/mplayerwindow.cpp
++++ b/src/mplayerwindow.cpp
+@@ -37,6 +37,7 @@
+ #include <QApplication>
+ #include <QTimer>
+ #include <QDebug>
++#include <QWindow>
+ 
+ #if LOGO_ANIMATION
+ #include <QPropertyAnimation>
+@@ -337,23 +338,54 @@ void MplayerWindow::updateVideoWindow()
+ 
+ 
+ void MplayerWindow::mousePressEvent( QMouseEvent * e) {
+-	if ((e->button() == Qt::LeftButton) && isZoomMode()) {
++	if (!isZoomMode()) {
++		// The mouse zoom mode is off: the video must not be moved with
++		// the mouse. The left button keeps its original behaviour
++		// (moving the window). This also cancels any pan that might have
++		// been left active.
++		panning = false;
++		QWidget::mousePressEvent(e);
++		return;
++	}
++
++	if (e->button() == Qt::LeftButton) {
+ 		// In zoom mode the left button is used to move (pan) the video
+ 		qDebug("MplayerWindow::mousePressEvent: starting to pan the video");
+ 		e->accept();
+ 		panning = true;
+ 		pan_moved = false;
+-		pan_pos = e->pos();
++		// Use global coordinates: they are not affected by the movement
++		// of the video layer or by the widget the event comes from.
++		pan_pos = e->globalPos();
+ 		return;
+ 	}
+ 	QWidget::mousePressEvent(e);
+ }
+ 
+ void MplayerWindow::mouseMoveEvent( QMouseEvent * e) {
++	if (!isZoomMode()) {
++		// Don't move the video with the mouse when the mouse zoom mode
++		// is off. The original window moving is used instead.
++		panning = false;
++		QWidget::mouseMoveEvent(e);
++		return;
++	}
++
+ 	if (panning) {
+-		// Move the video following the mouse
+-		QPoint diff = e->pos() - pan_pos;
+-		pan_pos = e->pos();
++		if (!(e->buttons() & Qt::LeftButton)) {
++			// The button was released without us receiving the release
++			// event (for instance, because the mouse left the window)
++			panning = false;
++			QWidget::mouseMoveEvent(e);
++			return;
++		}
++
++		// Move the video following the mouse. Global coordinates are used
++		// so that moving the video layer doesn't change the reference
++		// position, which would make the video jump.
++		QPoint pos = e->globalPos();
++		QPoint diff = pos - pan_pos;
++		pan_pos = pos;
+ 
+ 		if (!diff.isNull()) {
+ 			pan_moved = true;
+@@ -491,8 +523,28 @@ bool MplayerWindow::eventFilter( QObject * object, QEvent * event ) {
+         return false;
+     }
+ 
++    if (type == QEvent::MouseMove && !(mouseEvent->buttons() & Qt::LeftButton)) {
++        // The button release may not have been delivered (for instance,
++        // after a window manager move). Don't keep eating mouse moves.
++        drag_state = NOT_DRAGGING;
++        return false;
++    }
++
+     if (type == QEvent::MouseButtonRelease) {
+-        if (drag_state != DRAGGING || mouseEvent->button() != Qt::LeftButton) {
++        if (mouseEvent->button() != Qt::LeftButton) {
++            drag_state = NOT_DRAGGING;
++            return false;
++        }
++
++        if (drag_state == SYSTEM_MOVING) {
++            // The window manager has been moving the window. Eat the
++            // release event so it is not taken as a click.
++            drag_state = NOT_DRAGGING;
++            event->accept();
++            return true;
++        }
++
++        if (drag_state != DRAGGING) {
+             drag_state = NOT_DRAGGING;
+             return false;
+         }
+@@ -507,6 +559,12 @@ bool MplayerWindow::eventFilter( QObject * object, QEvent * event ) {
+     if (drag_state == NOT_DRAGGING)
+         return false;
+ 
++    if (drag_state == SYSTEM_MOVING) {
++        // The window manager is moving the window
++        event->accept();
++        return true;
++    }
++
+     // buttons() note the s
+     if (mouseEvent->buttons() != Qt::LeftButton) {
+         drag_state = NOT_DRAGGING;
+@@ -521,6 +579,25 @@ bool MplayerWindow::eventFilter( QObject * object, QEvent * event ) {
+             return false;
+ 
+         drag_state = DRAGGING;
++
++#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
++        // Ask the window manager to move the window.  Moving the widget
++        // ourselves makes the window manager keep the window inside the
++        // screen, so the window cannot be moved outside the screen borders.
++        // A window manager move also allows edge snapping and tiling.
++        if (Global::pref &&
++            Global::pref->drag_function == Preferences::MoveWindow &&
++            !Global::pref->tablet_mode &&
++            !Global::pref->fullscreen &&
++            !window()->isMaximized()) {
++            QWindow *top_level_window = window()->windowHandle();
++            if (top_level_window && top_level_window->startSystemMove()) {
++                drag_state = SYSTEM_MOVING;
++                event->accept();
++                return true;
++            }
++        }
++#endif
+     }
+ 
+     emit mouseMovedDiff(diff);
+--- a/src/mplayerwindow.h
++++ b/src/mplayerwindow.h
+@@ -49,7 +49,7 @@ class VideoLayerCV;
+ // Number of pixels the window has to be dragged at least before dragging starts
+ #define DRAG_THRESHOLD 4
+ 
+-enum TDragState {NOT_DRAGGING, START_DRAGGING, DRAGGING};
++enum TDragState {NOT_DRAGGING, START_DRAGGING, DRAGGING, SYSTEM_MOVING};
+ 
+ class MplayerWindow : public QWidget
+ {

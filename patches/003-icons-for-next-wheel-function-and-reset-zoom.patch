@@ -1,0 +1,34 @@
+Description: Add the missing icons to the "Next wheel function" and "Reset zoom" actions
+ The "Next wheel function" action had no icon, because the icon it was
+ asking for (next_wheel_function) does not exist.  Now it uses the mouse
+ icon, which is the one that represents the mouse wheel.
+ .
+ The "Reset" action of the Zoom menu (the "Reset zoom" action) had no icon
+ either.  Now it uses the next_aspect icon and it is renamed to "Reset
+ zoom", so that it is clear what it does.
+ .
+ The icons and the text are set in the actions themselves, so the change is
+ applied everywhere the actions are used: the menus, the toolbars and the
+ toolbar editor (where the icons of the toolbar buttons are chosen).
+Author: smplayer-fixes
+---
+--- a/src/basegui.cpp
++++ b/src/basegui.cpp
+@@ -1798,7 +1798,7 @@
+ 
+ 	decZoomAct->change( tr("Zoom &-") );
+ 	incZoomAct->change( tr("Zoom &+") );
+-	resetZoomAct->change( tr("&Reset") );
++	resetZoomAct->change( Images::icon("next_aspect"), tr("&Reset zoom") );
+ 	autoZoomAct->change( tr("&Auto zoom") );
+ 	autoZoom169Act->change( tr("Zoom for &16:9") );
+ 	autoZoom235Act->change( tr("Zoom for &2.35:1") );
+@@ -1976,7 +1976,7 @@
+ 	resetAudioEqualizerAct->change( tr("Reset audio equalizer") );
+ 	showContextMenuAct->change( tr("Show context menu") );
+ 	nextAspectAct->change( Images::icon("next_aspect"), tr("Next aspect ratio") );
+-	nextWheelFunctionAct->change( Images::icon("next_wheel_function"), tr("Next wheel function") );
++	nextWheelFunctionAct->change( Images::icon("mouse"), tr("Next wheel function") );
+ 
+ 	showFilenameAct->change( tr("Show filename on OSD") );
+ 	showMediaInfoAct->change( tr("Show &info on OSD") );

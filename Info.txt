@@ -1,0 +1,542 @@
+================================================================================
+ SMPlayer - Ubuntu package with extra fixes
+================================================================================
+
+Source package : smplayer 21.10.0~ds0-1
+Distribution    : Ubuntu 22.04 (jammy) - universe
+Upstream        : http://smplayer.sourceforge.net/
+Upstream version: 21.10.0 (revision 10000)
+
+The source code was taken from the distribution repository with:
+
+    apt-get source smplayer
+
+Ten extra patches were added on top of the Debian/Ubuntu ones.  They are
+stored in the "patches" folder and are installed into "debian/patches" by
+build.sh, so they are applied automatically by dpkg-buildpackage.
+
+The patches are numbered from 1 to 10 (see the PATCH sections below).  They
+are independent from the source code: the source package is downloaded by
+build.sh and the patches are applied on top of it, so this folder and the
+patches can be published and updated without storing the source code.
+
+The tenth patch sets the default user interface of the application to the
+local user interface settings of the author of these packages (the toolbar
+buttons and icon sizes, the visible toolbars, the icon set, the style and
+the status bar items).  The recent files, the playlist contents and the
+per-file settings are not used.
+
+The produced packages keep the name and the version of the original ones:
+
+    smplayer_21.10.0~ds0-1_amd64.deb
+    smplayer-l10n_21.10.0~ds0-1_all.deb
+
+
+================================================================================
+ PATCH 1 - Zoom at the mouse cursor + move the video with the middle button
+================================================================================
+
+File: patches/001-zoom-at-mouse-cursor-and-pan-with-middle-button.patch
+
+Touched files: src/mplayerwindow.h, src/mplayerwindow.cpp, src/core.h,
+               src/core.cpp, src/basegui.cpp
+
+--------------------------------------------------------------------------------
+1.1 The zoom is centered on the mouse cursor
+--------------------------------------------------------------------------------
+
+Before this patch, zooming the video with the mouse wheel always kept the
+center of the video in the center of the window, no matter where the mouse
+cursor was.  So, when zooming in, the interesting detail of the frame was
+always pushed away from the cursor.
+
+Now the position of the mouse cursor is taken into account: the point of the
+picture which is under the cursor stays under the cursor while the video is
+zoomed in or out.  This is the usual "zoom at the cursor" behaviour of image
+viewers and video players.
+
+The zoom factor, the zoom step (5%) and the minimum zoom factor (50%) are
+not changed.  The zoom done with the keyboard shortcuts (W / E), with the
+menu (Video > Zoom) or with the "Reset zoom" action keeps the old behaviour
+(the video is centered), because in those cases there is no cursor position
+to zoom at.
+
+Implementation notes:
+  - MplayerWindow::setZoom() takes an extra "anchor" argument (the position
+    of the cursor in widget coordinates).  When it is not given (-1,-1) the
+    video is centered, exactly like before.
+  - MplayerWindow::wheelEvent() now sends the position of the cursor along
+    with the wheelUp()/wheelDown() signals.
+  - Core::wheelUp()/wheelDown() were split into wheelUpAt()/wheelDownAt(),
+    which receive that position, and incZoom()/decZoom() into
+    incZoomAt()/decZoomAt().
+
+--------------------------------------------------------------------------------
+1.2 The middle mouse button moves (pans) the video
+--------------------------------------------------------------------------------
+
+While the mouse wheel is configured to zoom the video (Preferences >
+Mouse wheel function > "Zoom video"), the middle mouse button is now used to
+move the video around.  Press the middle button over the video and drag it:
+the picture follows the mouse, so any part of a zoomed video can be brought
+to the screen.
+
+This is only active in the "zoom" mouse wheel mode.  With any other mouse
+wheel function (volume, seeking, speed, do nothing) the middle button keeps
+its usual behaviour (the action configured in Preferences > Mouse > Middle
+click).
+
+If the middle button is pressed and released without moving the mouse, it is
+handled as a normal middle click, so the middle click action is not lost.
+
+Note: patch 4, which is part of this package, changes the button used to
+move the video from the middle button to the left button, and patch 8 makes
+the panning work whenever the "Mouse zoom" mode is active.  The description
+above applies to patch 1 when it is used alone.  See PATCH 4 and PATCH 8
+below.
+
+--------------------------------------------------------------------------------
+1.3 How to use it
+--------------------------------------------------------------------------------
+
+  1. Open Preferences (Ctrl+P) > Input.
+  2. Set "Mouse wheel function" to "Zoom video".
+  3. Move the mouse over the part of the video you want to see and scroll
+     the wheel: the video is zoomed in/out around the cursor.
+  4. Press the left mouse button over the zoomed video and drag it to move
+     the picture around (with patch 1 alone the middle button is used).
+
+
+================================================================================
+ PATCH 2 - "with fixes" in the version number of the About dialog
+================================================================================
+
+File: patches/002-add-with-fixes-to-version-number.patch
+
+Touched files: src/version.h, src/version.cpp, src/about.cpp
+
+The Help > About SMPlayer dialog now shows the version number with the
+"with fixes" suffix, because this build includes some extra patches:
+
+    before:  Version: 21.10.0 (revision 10000)
+    after:   Version: 21.10.0 with fixes (revision 10000)
+
+The version of the packages is not modified at all: they are still
+smplayer 21.10.0~ds0-1, exactly the same as the original ones.
+
+The string is translatable, so it can be translated in the usual way
+(the translation files would need to be updated with lupdate).
+
+
+================================================================================
+ PATCH 3 - Icons for "Next wheel function" and "Reset zoom"
+================================================================================
+
+File: patches/003-icons-for-next-wheel-function-and-reset-zoom.patch
+
+Touched files: src/basegui.cpp
+
+--------------------------------------------------------------------------------
+3.1 The "Next wheel function" action gets an icon
+--------------------------------------------------------------------------------
+
+This action had no icon, because it was asking for an icon named
+"next_wheel_function" which does not exist in any theme (so Images::icon()
+returned an empty pixmap and the action was shown without any icon).
+
+Now it uses the "mouse" icon (mouse.png), which is the icon that represents
+the mouse wheel.
+
+--------------------------------------------------------------------------------
+3.2 The "Reset" action of the Zoom menu gets an icon and a better name
+--------------------------------------------------------------------------------
+
+The "Reset" action of the Video > Zoom menu (the action that resets the
+zoom to 100%) had no icon either, and its name ("Reset") was too vague.
+
+Now it uses the "next_aspect" icon (next_aspect.png) and it is renamed to
+"Reset zoom":
+
+    before:  Reset
+    after:   Reset zoom
+
+--------------------------------------------------------------------------------
+3.3 The change is applied everywhere
+--------------------------------------------------------------------------------
+
+The icon and the text of an action are set on the action object itself (in
+BaseGui::retranslateStrings()), and the very same objects are used by the
+whole application.  So the new icons and the new name show up everywhere:
+
+  - The menus (Video > Zoom > Reset zoom).
+  - The toolbars, when the action is added to one of them.
+  - The toolbar editor (Tools > Toolbars editor), which shows the icon of
+    every action and uses it for the toolbar buttons.  This is the place
+    where the icons of the toolbar buttons are chosen, so the new icons can
+    be used there too.
+  - The floating control bar and the skins interface, if the action is
+    added to them.
+
+Note about the translations: the new text ("Reset zoom") is a new string,
+so it is shown in English until the translation files are updated with
+lupdate (that is done by the upstream authors when a new release is made).
+
+
+================================================================================
+ PATCH 4 - "Mouse zoom" toggle action to activate the zoom at the mouse cursor
+================================================================================
+
+File: patches/004-mouse-zoom-mode.patch
+
+Touched files: src/basegui.h, src/basegui.cpp, src/core.h, src/core.cpp,
+               src/mplayerwindow.h, src/mplayerwindow.cpp
+
+The mouse zoom mode (the zoom centered on the mouse cursor, with the video
+moved/panned with the left mouse button) can now be activated and
+deactivated with a toggle button, instead of having to change the "Mouse
+wheel function" option of the preferences.
+
+The new action:
+
+   - It is a normal action of the main window (a MyAction with the BaseGui
+     as parent), so it appears in the list of the actions that can be added
+     to the toolbars (Tools > Toolbars editor).
+
+   - It has the "mouse" icon (mouse.png).
+
+   - Its button is a toggle button (checkable).
+
+   - It is also available in the Video > Zoom menu.
+
+   - When the mode is deactivated, the zoom is reset to the default value
+     (100%).
+
+   - When the mode is activated, the mouse wheel zoom is used (the zoom is
+     centered on the mouse cursor) and the left mouse button moves (pans)
+     the video, instead of the middle mouse button used by patch 1.  The
+     video is moved with the left button whenever the mode is active, at
+     any zoom level, even when the video is at 100% or zoomed out (see
+     patch 8).
+
+   - A left click (press and release without moving the mouse) keeps its
+     normal function, so the video can still be played/paused by clicking
+     on it.
+
+   - The middle mouse button keeps its normal click action (it no longer
+     moves the video).
+
+   - When the mouse zoom mode is off, dragging with the left button moves
+     the window normally, and the window can be moved beyond the screen
+     borders (patch 8).
+
+The action is enabled while a video is playing and it is kept in sync with
+the "Mouse wheel function" preference:
+
+   - When the action is checked, the mouse wheel function is set to
+     "Zoom video", so the mouse wheel zooms the video (centered on the
+     mouse cursor).
+
+   - When the action is unchecked, the zoom is reset to the default value
+     (100%) and the mouse wheel function is set to "Media seeking".
+
+   - The mode is also turned off (and the zoom is reset) when a new video
+     file is opened, so that the next video is not zoomed.
+
+
+================================================================================
+ PATCH 5 - Search filter in the toolbar editor
+================================================================================
+
+File: patches/005-search-filter-in-the-toolbar-editor.patch
+
+Touched files: src/toolbareditor.h, src/toolbareditor.cpp, src/toolbareditor.ui
+
+The toolbar editor (Tools > Toolbars editor) shows a long list of available
+actions.  Now a text box is placed over the "Available actions" list, and
+only the actions whose name contains the typed text are shown.
+
+   - The text is matched against the name of the action and against its
+     internal name (the one shown in parentheses), and the match is not
+     case sensitive.
+
+   - If the text box is empty, all the actions are shown, as before.
+
+   - The text box can be cleared with the small button at its right.
+
+   - The filter is applied again when the list of actions is rebuilt (for
+     instance, when the "Restore defaults" button is used).
+
+
+================================================================================
+ PATCH 6 - "Muted folders" option
+================================================================================
+
+File: patches/006-muted-folders.patch
+
+Touched files: src/mutedfoldersdialog.h, src/mutedfoldersdialog.cpp (new),
+               src/basegui.h, src/basegui.cpp, src/core.h, src/core.cpp,
+               src/preferences.h, src/preferences.cpp, src/smplayer.pro
+
+A new option is added to the Audio menu, just below the Mute option:
+"Muted folders".
+
+When it is selected, a dialog is shown with the list of the muted folders,
+and with two buttons (with icons) to add a new folder (the folder is chosen
+with a file dialog) or to remove the selected one.  The dialog also has the
+usual Ok and Cancel buttons.
+
+The list of folders is saved in the configuration file, so it is kept between
+sessions.
+
+When a video file is opened from one of those folders, or from any of its
+subfolders (and sub-subfolders, etc.), it is opened muted.  The mute of a
+muted folder is not a global state, so the files that are opened from other
+folders are never muted because of a muted folder (see patch 7).
+
+
+================================================================================
+ PATCH 7 - Do not let the mute of a muted folder affect the other files
+================================================================================
+
+File: patches/007-muted-folders-dont-mute-the-other-files.patch
+
+Touched files: src/core.h, src/core.cpp
+
+Patch 6 muted the files that are opened from a muted folder, but it used the
+global mute state to do it.  Because of that, the mute could remain active
+when the next file (from a folder that is not muted) was opened, so that
+file was muted too.
+
+Now the mute of a muted folder is not a global state anymore: the player is
+simply started muted when the file that is being opened is in a muted
+folder:
+
+    if (pref->mute || isMutedFolderFile()) {
+        proc->setOption("mute");
+    }
+
+The mute state of the user is not touched at all, so the files that are
+opened from other folders are never muted because of a muted folder.
+
+
+================================================================================
+ PATCH 8 - Fix the left-button panning and the window moving
+================================================================================
+
+File: patches/008-fix-left-button-panning.patch
+
+Touched files: src/mplayerwindow.h, src/mplayerwindow.cpp
+
+Patch 4 made the left mouse button move (pan) the video while the "Mouse
+zoom" mode was active.  That behaviour had a few problems:
+
+   - The video could jump to the top-left corner when a pan started, or
+     when the video reached the border.
+
+   - At 100%, or when the video was smaller than the window, the left
+     button moved the window instead of the video.
+
+   - A pan could remain active after the mouse zoom mode was turned off.
+
+   - When the mode was off, the window could not be dragged past the
+     screen borders, so it was not possible to place the window partly
+     outside the screen or to tile/snap it properly.
+
+This patch fixes all those problems:
+
+   - Whenever the "Mouse zoom" mode is active, the left button moves
+     (pans) the video, no matter the zoom level and no matter whether the
+     video is larger, equal or smaller than the window.  The left button
+     does not move the window while the mode is active.
+
+   - The panning uses the global position of the mouse cursor instead of
+     the position local to the widget.  The point under the cursor stays
+     under the cursor, so the video doesn't jump to the top-left corner
+     at the start of a pan.  The video can also be moved freely, even
+     past the window borders; it is not clamped to the window anymore.
+
+   - If the left button is released without the release event being
+     received (for instance, because the mouse left the window), the pan
+     is stopped.
+
+   - When the "Mouse zoom" mode is off, any pan is cancelled and the
+     original behaviour is restored: dragging with the left button moves
+     the window (when the "Drag function" preference is set to
+     "Move window").  The window move is delegated to the window manager
+     (with QWindow::startSystemMove(), available in Qt 5.15 and later), so
+     the window can be moved beyond the screen borders and the window
+     manager can snap/tile it.  On older Qt versions the previous manual
+     window move is used.
+
+This patch also includes the changes of the former patch 9, which dealt
+with the same problem.
+
+
+================================================================================
+ PATCH 9 - Rename "Auto zoom" to "Crop to fill screen" and make it a toggle
+================================================================================
+
+File: patches/009-crop-to-fill-screen.patch
+
+Touched files: src/basegui.h, src/basegui.cpp
+
+The "Auto zoom" option of the Video > Zoom menu is renamed to "Crop to fill
+screen".  It now uses the "next_aspect" icon and it is turned into an on/off
+toggle action:
+
+   - When its icon is added to a toolbar (Tools > Toolbars editor) it is shown
+     as a toggle button.
+   - When it is turned on, the video is zoomed to fill the screen (the former
+     auto zoom behaviour).
+   - When it is turned off, the zoom is reset to 1:1 (reset zoom).
+
+
+================================================================================
+ PATCH 10 - Use the local user interface settings as the defaults
+================================================================================
+
+File: patches/010-local-ui-settings.patch
+
+Touched files: src/defaultgui.cpp, src/preferences.cpp
+
+The default user interface of SMPlayer now matches the local configuration of
+the author of these packages, so that a new installation (or a configuration
+reset) starts with the same interface.  Only the settings that affect the
+appearance and the layout of the window are used; the recent files, the
+playlist contents and the per-file settings are not.
+
+10.1 Toolbars
+
+   - The buttons of the main toolbar, of the control widget, of the mini
+     control widget and of the floating control are the ones of the local
+     configuration.  The control widget and the floating control now contain
+     the previous/next, time label, mute, volume, video equalizer, mouse
+     zoom, crop to fill screen, repeat and playlist buttons.
+
+   - The icons of all the toolbars are 18x18 pixels.  Before, the main
+     toolbar used 32x32 pixels, the control widget 40x40, the floating
+     control 48x48 and the mini control widget the Qt default size.
+
+   - The main toolbar is hidden by default; it can be shown with
+     View > Main toolbar (or with F5).  The control widget is shown at the
+     bottom of the window.  The mini control widget and the playlist remain
+     hidden, as in the local configuration.
+
+   - The "Quick access" menu is not added automatically to the control
+     widget anymore, because it is not in the local configuration.  It is
+     still available in the toolbar editor (Tools > Toolbars editor).
+
+   - The flags used to remember the visibility of the main toolbar when
+     entering and leaving fullscreen and compact mode are initialised, so
+     that a hidden main toolbar is not shown again because of an
+     uninitialised value.
+
+10.2 Status bar
+
+   - The video, format and bitrate information are shown by default (before,
+     they were hidden).  The frame counter remains hidden, and the time is
+     shown as total time, in seconds (not milliseconds).
+
+10.3 Appearance and window size
+
+   - The default icon set is the "Classic" one (an empty iconset), as in the
+     local configuration (before: "H2O").
+   - The default Qt style is "Breeze" (before: "Fusion").  If the Breeze
+     style is not available, Qt falls back to its default style.
+   - The default main window size is 676x699, taken from the saved window
+     geometry of the local configuration.  The window position is not taken
+     from the local configuration because it depends on the screen.
+
+================================================================================
+ How to build
+================================================================================
+
+    ./build.sh
+
+The script:
+
+  1. Downloads the source package from the distribution repository
+     (apt-get source smplayer) and unpacks it in the "smplayer-21.10.0~ds0"
+     folder (it is not kept in this folder, the script downloads it again
+     when it is needed).
+  2. Copies the patches of the "patches" folder into debian/patches and
+     adds them to debian/patches/series.
+  3. Checks the build dependencies.  qtbase5-private-dev and
+     qttools5-dev-tools are not always installed on a workstation; when they
+     are missing they are downloaded and unpacked locally into build/deps
+     (no root privileges are needed for that).
+  4. Builds the packages with dpkg-buildpackage.
+  5. Copies the resulting .deb files into the "build" folder.
+
+Options:
+
+    ./build.sh --clean        cleans the source tree before building
+    ./build.sh --keep-going   (reserved for future use)
+
+The build log is kept in build/logs/build.log and a copy of it is placed in
+build/build.log.
+
+The AppImage is built with:
+
+    ./build-appimage.sh
+
+The script reuses the source tree and the build dependencies prepared by
+build.sh (running build.sh first when they are missing), builds a portable
+binary, bundles the Qt libraries and plugins it needs and creates
+build/SMPlayer-21.10.0-fixes-x86_64.AppImage with appimagetool.  The mpv or
+mplayer executable is not bundled: it is taken from the system.
+
+The log of the AppImage build is kept in build/logs/build-appimage.log.
+
+
+================================================================================
+ Contents of this folder
+================================================================================
+
+  Task.txt                 The task description.
+  Info.txt                 This file.
+  README.md                Short description of the project and the patches.
+  build.sh                 The script that builds the Debian packages.
+  build-appimage.sh        The script that builds the AppImage.
+  patches/                 The ten extra patches.
+    001-zoom-at-mouse-cursor-and-pan-with-middle-button.patch  (patch 1)
+    002-add-with-fixes-to-version-number.patch                 (patch 2)
+    003-icons-for-next-wheel-function-and-reset-zoom.patch     (patch 3)
+    004-mouse-zoom-mode.patch                                  (patch 4)
+    005-search-filter-in-the-toolbar-editor.patch              (patch 5)
+    006-muted-folders.patch                                    (patch 6)
+    007-muted-folders-dont-mute-the-other-files.patch          (patch 7)
+    008-fix-left-button-panning.patch                          (patch 8)
+    009-crop-to-fill-screen.patch                              (patch 9)
+    010-local-ui-settings.patch                                (patch 10)
+
+  The patches are kept separate from the source code.  The source package
+  is downloaded by build.sh and is not stored in this folder.
+
+  Only the current version of each patch is kept in this folder.  While a
+  patch is being revised, the previous versions are temporarily saved as
+  <patch file>.vN (with N being the number of the version), so that it is
+  possible to go back to them.  Those backup files are not used by the
+  build and are removed when the folder is cleaned up.
+  build/                   The packages built with the patches:
+    smplayer_21.10.0~ds0-1_amd64.deb
+        The SMPlayer package.  It is the only package whose contents are
+        changed by the patches (the /usr/bin/smplayer binary), and it has
+        the same name and version as the original one.
+    smplayer-l10n_21.10.0~ds0-1_all.deb
+        The translations package.  The patches do not change it: its
+        translations are byte for byte the same as the ones of the original
+        package, so it can also be taken from the distribution repository.
+    smplayer-dbgsym_21.10.0~ds0-1_amd64.ddeb
+        The debug symbols of the patched binary (generated by the build).
+    smplayer_21.10.0~ds0-1_amd64.changes
+    smplayer_21.10.0~ds0-1_amd64.buildinfo
+        The metadata generated by the build.
+    SMPlayer-21.10.0-fixes-x86_64.AppImage
+        The portable AppImage built by build-appimage.sh.
+    build.log               A copy of the build log.
+    logs/                   The logs of the build (download of the source,
+                            check of the dependencies, build).
+    deps/                   The build dependencies that are not installed
+                            system wide (qtbase5-private-dev and
+                            qttools5-dev-tools), unpacked locally.

@@ -1,0 +1,77 @@
+Description: Add "with fixes" to the version number in the About dialog
+ The Help > About SMPlayer dialog now shows the version number with the
+ "with fixes" suffix, because this build includes some extra patches.
+Author: smplayer-fixes
+---
+--- a/src/about.cpp
++++ b/src/about.cpp
+@@ -61,7 +61,7 @@
+ 
+ 	info->setText(
+ 		"<b>SMPlayer</b> &copy; 2006-2021 Ricardo Villalba &lt;ricardo@smplayer.info&gt;<br><br>"
+-		"<b>" + tr("Version: %1").arg(Version::printable()) + "</b>" +
++		"<b>" + tr("Version: %1").arg(Version::printable_with_fixes()) + "</b>" +
+ 		(Version::is_unstable() ? "<br><i>" + tr("Development version") +"</i>" : "") +
+ #if PORTABLE_APP
+ 		"<br>" + tr("Portable Edition") +
+--- a/src/version.cpp
++++ b/src/version.cpp
+@@ -24,6 +24,10 @@
+ 
+ #define VERSION "21.10.0"
+ 
++// This build includes some extra patches, so the version number is
++// shown with the "with fixes" suffix.
++#define VERSION_FIXES QObject::tr("with fixes")
++
+ #if USE_SVN_VERSIONS && DEVELOPMENT_VERSION
+ #include "svn_revision.h"
+ #else
+@@ -38,22 +42,30 @@
+ #endif
+ #endif
+ 
+-QString Version::printable() {
++static QString printableVersion(const QString & version) {
+ #if USE_SVN_VERSIONS
+ #ifdef Q_OS_WIN
+-	return QObject::tr("%1 (revision %2) %3").arg(VERSION).arg(SVN_REVISION).arg(SMPWIN_ARCH);
++	return QObject::tr("%1 (revision %2) %3").arg(version).arg(SVN_REVISION).arg(SMPWIN_ARCH);
+ #else
+-	return QObject::tr("%1 (revision %2)").arg(VERSION).arg(SVN_REVISION);
++	return QObject::tr("%1 (revision %2)").arg(version).arg(SVN_REVISION);
+ #endif
+ #else
+ #ifdef Q_OS_WIN
+-	return QString(QString(VERSION) + " " + QString(SMPWIN_ARCH));
++	return QString(version + " " + QString(SMPWIN_ARCH));
+ #else
+-	return QString(VERSION);
++	return version;
+ #endif
+ #endif
+ }
+ 
++QString Version::printable() {
++	return printableVersion(VERSION);
++}
++
++QString Version::printable_with_fixes() {
++	return printableVersion( QString(VERSION) + " " + VERSION_FIXES );
++}
++
+ QString Version::stable() {
+ 	return QString(VERSION);
+ }
+--- a/src/version.h
++++ b/src/version.h
+@@ -24,6 +24,9 @@
+ class Version {
+ public:
+ 	static QString printable();
++	//! Same as printable() but with the "with fixes" suffix added to the
++	//! version number (this build includes some extra patches).
++	static QString printable_with_fixes();
+ 	static QString stable();
+ 	static QString revision();
+ 	static QString with_revision() { return stable() + "." + revision(); }

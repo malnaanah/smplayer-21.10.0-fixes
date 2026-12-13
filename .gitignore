@@ -1,0 +1,23 @@
+# Downloaded source tree (build.sh extracts it here)
+/smplayer-*/
+
+# Downloaded source package files
+/smplayer_*.dsc
+/smplayer_*.orig.tar.*
+/smplayer_*.debian.tar.*
+/smplayer_*.tar.*
+
+# Build output and downloaded build tools
+/build/*
+
+# Build products
+*.deb
+*.ddeb
+*.changes
+*.buildinfo
+*.AppImage
+*.AppImage.zsync
+
+# Editor backup files
+*~
+*.swp

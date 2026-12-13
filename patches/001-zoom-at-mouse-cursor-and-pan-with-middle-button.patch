@@ -1,0 +1,374 @@
+Description: Zoom the video around the mouse cursor and pan it with the middle button
+ When the mouse wheel is configured to zoom the video (Preferences > Mouse
+ wheel function > Zoom video), the zoom is now centered on the position of the
+ mouse cursor instead of the center of the video.
+ .
+ In the same zoom mode, the middle mouse button can be used to move (pan) the
+ video around, so that any part of it can be brought to the screen.
+Author: smplayer-fixes
+---
+--- a/src/basegui.cpp
++++ b/src/basegui.cpp
+@@ -207,10 +207,10 @@
+ 	connect( this, SIGNAL(wheelDown()),
+              core, SLOT(wheelDown()) );
+ 	*/
+-	connect( mplayerwindow, SIGNAL(wheelUp()),
+-             core, SLOT(wheelUp()) );
+-	connect( mplayerwindow, SIGNAL(wheelDown()),
+-             core, SLOT(wheelDown()) );
++	connect( mplayerwindow, SIGNAL(wheelUp(QPoint)),
++             core, SLOT(wheelUpAt(QPoint)) );
++	connect( mplayerwindow, SIGNAL(wheelDown(QPoint)),
++             core, SLOT(wheelDownAt(QPoint)) );
+ 
+ #if STYLE_SWITCHING
+ 	qApp->setStyleSheet("");
+--- a/src/core.cpp
++++ b/src/core.cpp
+@@ -2804,20 +2804,30 @@
+ 
+ void Core::wheelUp() {
+ 	qDebug("Core::wheelUp");
++	wheelUpAt( QPoint(-1,-1) );
++}
++
++void Core::wheelDown() {
++	qDebug("Core::wheelDown");
++	wheelDownAt( QPoint(-1,-1) );
++}
++
++void Core::wheelUpAt(QPoint pos) {
++	qDebug("Core::wheelUpAt");
+ 	switch (pref->wheel_function) {
+ 		case Preferences::Volume : incVolume(); break;
+-		case Preferences::Zoom : incZoom(); break;
++		case Preferences::Zoom : incZoomAt(pos); break;
+ 		case Preferences::Seeking : pref->wheel_function_seeking_reverse ? rewind( pref->seeking4 ) : forward( pref->seeking4 ); break;
+ 		case Preferences::ChangeSpeed : incSpeed10(); break;
+ 		default : {} // do nothing
+ 	}
+ }
+ 
+-void Core::wheelDown() {
+-	qDebug("Core::wheelDown");
++void Core::wheelDownAt(QPoint pos) {
++	qDebug("Core::wheelDownAt");
+ 	switch (pref->wheel_function) {
+ 		case Preferences::Volume : decVolume(); break;
+-		case Preferences::Zoom : decZoom(); break;
++		case Preferences::Zoom : decZoomAt(pos); break;
+ 		case Preferences::Seeking : pref->wheel_function_seeking_reverse ? forward( pref->seeking4 ) : rewind( pref->seeking4 ); break;
+ 		case Preferences::ChangeSpeed : decSpeed10(); break;
+ 		default : {} // do nothing
+@@ -4404,11 +4414,15 @@
+ #endif
+ 
+ void Core::changeZoom(double p) {
+-	qDebug("Core::changeZoom: %f", p);
++	changeZoomAt(p, QPoint(-1,-1));
++}
++
++void Core::changeZoomAt(double p, QPoint anchor) {
++	qDebug("Core::changeZoomAt: %f", p);
+ 	if (p < ZOOM_MIN) p = ZOOM_MIN;
+ 
+ 	mset.zoom_factor = p;
+-	mplayerwindow->setZoom(p);
++	mplayerwindow->setZoom(p, anchor);
+ 	displayMessage( tr("Zoom: %1").arg(mset.zoom_factor) );
+ }
+ 
+@@ -4487,12 +4501,22 @@
+ 
+ void Core::incZoom() {
+ 	qDebug("Core::incZoom");
+-	changeZoom( mset.zoom_factor + ZOOM_STEP );
++	incZoomAt( QPoint(-1,-1) );
+ }
+ 
+ void Core::decZoom() {
+ 	qDebug("Core::decZoom");
+-	changeZoom( mset.zoom_factor - ZOOM_STEP );
++	decZoomAt( QPoint(-1,-1) );
++}
++
++void Core::incZoomAt(QPoint anchor) {
++	qDebug("Core::incZoomAt");
++	changeZoomAt( mset.zoom_factor + ZOOM_STEP, anchor );
++}
++
++void Core::decZoomAt(QPoint anchor) {
++	qDebug("Core::decZoomAt");
++	changeZoomAt( mset.zoom_factor - ZOOM_STEP, anchor );
+ }
+ 
+ void Core::showFilenameOnOSD() {
+--- a/src/core.h
++++ b/src/core.h
+@@ -209,6 +209,10 @@
+ #endif
+ 	void wheelUp();
+ 	void wheelDown();
++	//! Same as wheelUp() but the zoom is centered on the given point
++	void wheelUpAt(QPoint pos);
++	//! Same as wheelDown() but the zoom is centered on the given point
++	void wheelDownAt(QPoint pos);
+ 
+ 	void setSpeed( double value );
+ 	void incSpeed10();	//!< Inc speed 10%
+@@ -335,6 +339,8 @@
+ 	void toggleDoubleSize();
+ 	#endif
+ 	void changeZoom(double); // Zoom on mplayerwindow
++	//! Same as changeZoom() but the zoom is centered on the given point
++	void changeZoomAt(double p, QPoint anchor);
+ 
+ 	void changeRotate(int r);
+ 
+@@ -346,6 +352,10 @@
+ 
+ 	void incZoom();
+ 	void decZoom();
++	//! Same as incZoom() but the zoom is centered on the given point
++	void incZoomAt(QPoint anchor);
++	//! Same as decZoom() but the zoom is centered on the given point
++	void decZoomAt(QPoint anchor);
+ 	void resetZoom();
+ 	void autoZoom();
+ 	void autoZoomFromLetterbox(double video_aspect);
+--- a/src/mplayerwindow.cpp
++++ b/src/mplayerwindow.cpp
+@@ -21,6 +21,7 @@
+ #include "desktopinfo.h"
+ #include "colorutils.h"
+ #include "screenhelper.h"
++#include "preferences.h"
+ 
+ #ifndef MINILIB
+ #include "images.h"
+@@ -67,6 +68,9 @@
+ 	, orig_y(0)
+ 	, orig_width(0)
+ 	, orig_height(0)
++	, panning(false)
++	, pan_pos(QPoint(0,0))
++	, pan_moved(false)
+ 	, allow_video_movement(false)
+ #if DELAYED_RESIZE
+ 	, resize_timer(0)
+@@ -332,6 +336,35 @@
+ }
+ 
+ 
++void MplayerWindow::mousePressEvent( QMouseEvent * e) {
++	if ((e->button() == Qt::MiddleButton) && isZoomMode()) {
++		// In zoom mode the middle button is used to move (pan) the video
++		qDebug("MplayerWindow::mousePressEvent: starting to pan the video");
++		e->accept();
++		panning = true;
++		pan_moved = false;
++		pan_pos = e->pos();
++		return;
++	}
++	QWidget::mousePressEvent(e);
++}
++
++void MplayerWindow::mouseMoveEvent( QMouseEvent * e) {
++	if (panning) {
++		// Move the video following the mouse
++		QPoint diff = e->pos() - pan_pos;
++		pan_pos = e->pos();
++
++		if (!diff.isNull()) {
++			pan_moved = true;
++			moveLayer(diff.x(), diff.y());
++		}
++		e->accept();
++		return;
++	}
++	QWidget::mouseMoveEvent(e);
++}
++
+ void MplayerWindow::mouseReleaseEvent( QMouseEvent * e) {
+ 	qDebug( "MplayerWindow::mouseReleaseEvent" );
+ 
+@@ -347,7 +380,13 @@
+ 	else
+ 	if (e->button() == Qt::MiddleButton) {
+ 		e->accept();
+-		emit middleClicked();
++		if (panning) {
++			// The video was moved with the middle button, so it's not a click
++			panning = false;
++			if (!pan_moved) emit middleClicked();
++		} else {
++			emit middleClicked();
++		}
+ 	}
+ 	else
+ 	if (e->button() == Qt::XButton1) {
+@@ -384,15 +423,19 @@
+ }
+ 
+ void MplayerWindow::wheelEvent( QWheelEvent * e ) {
++	// The zoom is done around the mouse cursor, so we need to know
++	// where the cursor is (in widget coordinates).
++	QPoint pos = mapFromGlobal( QCursor::pos() );
++
+ #if (QT_VERSION >= QT_VERSION_CHECK(5, 12, 0))
+ 	qDebug("MplayerWindow::wheelEvent: delta: %d", e->angleDelta().y());
+ 	e->accept();
+-	if (e->angleDelta().y() >= 0) emit wheelUp(); else emit wheelDown();
++	if (e->angleDelta().y() >= 0) emit wheelUp(pos); else emit wheelDown(pos);
+ #else
+ 	qDebug("MplayerWindow::wheelEvent: delta: %d", e->delta());
+ 	e->accept();
+ 	if (e->orientation() == Qt::Vertical) {
+-		if (e->delta() >= 0) emit wheelUp(); else emit wheelDown();
++		if (e->delta() >= 0) emit wheelUp(pos); else emit wheelDown(pos);
+ 	}
+ #endif
+ }
+@@ -493,48 +536,67 @@
+ 
+ void MplayerWindow::setOffsetX( int d) {
+ 	offset_x = d;
+-	videolayer->move( orig_x + offset_x, videolayer->y() );
++	videolayer->move( (width() - videolayer->width())/2 + offset_x, videolayer->y() );
+ }
+ 
+ int MplayerWindow::offsetX() { return offset_x; }
+ 
+ void MplayerWindow::setOffsetY( int d) {
+ 	offset_y = d;
+-	videolayer->move( videolayer->x(), orig_y + offset_y );
++	videolayer->move( videolayer->x(), (height() - videolayer->height())/2 + offset_y );
+ }
+ 
+ int MplayerWindow::offsetY() { return offset_y; }
+ 
+-void MplayerWindow::setZoom( double d) {
++bool MplayerWindow::isZoomMode() {
++	if (!Global::pref) return false;
++	return (Global::pref->wheel_function == Preferences::Zoom);
++}
++
++void MplayerWindow::setZoom( double d, QPoint anchor) {
++	if (d < ZOOM_MIN) d = ZOOM_MIN;
++
+ 	zoom_factor = d;
+-	offset_x = 0;
+-	offset_y = 0;
+ 
+-	int x = orig_x;
+-	int y = orig_y;
+-	int w = orig_width;
+-	int h = orig_height;
+-
+-	if (zoom_factor != 1.0) {
+-		w = w * zoom_factor;
+-		h = h * zoom_factor;
++	int w = (int) (orig_width * zoom_factor);
++	int h = (int) (orig_height * zoom_factor);
++
++	int x, y;
+ 
+-		// Center
++	if ((anchor.x() >= 0) && (anchor.y() >= 0) &&
++	    (videolayer->width() > 0) && (videolayer->height() > 0)) {
++		// The zoom is done around the given point (the mouse cursor), so
++		// the part of the video which is under the cursor doesn't move.
++		double ratio_x = (double) w / (double) videolayer->width();
++		double ratio_y = (double) h / (double) videolayer->height();
++
++		x = (int) qRound( anchor.x() - (anchor.x() - videolayer->x()) * ratio_x );
++		y = (int) qRound( anchor.y() - (anchor.y() - videolayer->y()) * ratio_y );
++	} else {
++		// The zoom is centered in the window (default behaviour)
+ 		x = (width() - w) / 2;
+-		y = (height() -h) / 2;
++		y = (height() - h) / 2;
+ 	}
+ 
++	// Keep track of how much the video has been moved from its center
++	offset_x = x - (width() - w) / 2;
++	offset_y = y - (height() - h) / 2;
++
+ 	videolayer->move(x,y);
+ 	videolayer->resize(w,h);
+ }
+ 
+ double MplayerWindow::zoom() { return zoom_factor; }
+ 
+-void MplayerWindow::moveLayer( int offset_x, int offset_y ) {
++void MplayerWindow::moveLayer( int dx, int dy ) {
+ 	int x = videolayer->x();
+ 	int y = videolayer->y();
+ 
+-	videolayer->move( x + offset_x, y + offset_y );
++	videolayer->move( x + dx, y + dy );
++
++	// Keep track of the movement of the video
++	offset_x += dx;
++	offset_y += dy;
+ }
+ 
+ void MplayerWindow::moveLeft() {
+--- a/src/mplayerwindow.h
++++ b/src/mplayerwindow.h
+@@ -76,9 +76,16 @@
+ 	void setOffsetY( int );
+ 	int offsetY();
+ 
+-	void setZoom( double );
++	//! Sets the zoom factor. If anchor is a valid point (ie. not (-1,-1)),
++	//! the zoom is done keeping that point (in widget coordinates) in the
++	//! same place.
++	void setZoom( double, QPoint anchor = QPoint(-1,-1) );
+ 	double zoom();
+ 
++	//! Returns true if the mouse wheel is configured to zoom the video.
++	/*! In that mode the middle mouse button is used to move the video. */
++	bool isZoomMode();
++
+ 	void allowVideoMovement(bool b) { allow_video_movement = b; };
+ 	bool isVideoMovementAllowed() { return allow_video_movement; };
+ 
+@@ -138,10 +145,12 @@
+ 	virtual void changeEvent ( QEvent * event ) ;
+ 
+ 	virtual void resizeEvent( QResizeEvent * e);
++	virtual void mousePressEvent( QMouseEvent * e );
++	virtual void mouseMoveEvent( QMouseEvent * e );
+ 	virtual void mouseReleaseEvent( QMouseEvent * e);
+ 	virtual void mouseDoubleClickEvent( QMouseEvent * e );
+ 	virtual void wheelEvent( QWheelEvent * e );
+-	void moveLayer( int offset_x, int offset_y );
++	void moveLayer( int dx, int dy );
+ 
+ signals:
+     //void rightButtonReleased( QPoint p );
+@@ -152,8 +161,8 @@
+ 	void xbutton1Clicked(); // first X button
+ 	void xbutton2Clicked(); // second X button
+ 	void keyPressed(QKeyEvent * e);
+-	void wheelUp();
+-	void wheelDown();
++	void wheelUp(QPoint pos);
++	void wheelDown(QPoint pos);
+ 	void mouseMovedDiff(QPoint);
+ 	void mouseMoved(QPoint);
+ 
+@@ -176,6 +185,11 @@
+ 	int orig_x, orig_y;
+ 	int orig_width, orig_height;
+ 
++	// Moving the video with the middle mouse button (zoom mode)
++	bool panning;
++	QPoint pan_pos;
++	bool pan_moved;
++
+ 	bool allow_video_movement;
+ 
+ #if DELAYED_RESIZE

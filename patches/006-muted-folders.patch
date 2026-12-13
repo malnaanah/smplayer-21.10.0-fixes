@@ -1,0 +1,419 @@
+Description: Add the "Muted folders" option to the Audio menu
+ A new option is added to the Audio menu, just below the Mute option:
+ "Muted folders".  When it is selected, a dialog is shown with the list of
+ muted folders and with buttons (with icons) to add a new folder or to
+ remove the selected one.
+ .
+ The list of folders is saved in the configuration file, so it is kept
+ between sessions.
+ .
+ When a video file is opened from one of those folders, or from any of its
+ subfolders, it is opened muted.  When a file that is not in a muted folder
+ is opened, the mute state is restored.
+Author: smplayer-fixes
+---
+--- a/src/basegui.cpp
++++ b/src/basegui.cpp
+@@ -153,6 +153,8 @@
+ #include "shutdown.h"
+ #endif
+ 
++#include "mutedfoldersdialog.h"
++
+ using namespace Global;
+ 
+ BaseGui::BaseGui( QWidget* parent, Qt::WindowFlags flags ) 
+@@ -736,6 +738,10 @@
+ 	connect( muteAct, SIGNAL(toggled(bool)),
+              core, SLOT(mute(bool)) );
+ 
++	mutedFoldersAct = new MyAction( this, "muted_folders" );
++	connect( mutedFoldersAct, SIGNAL(triggered()),
++             this, SLOT(showMutedFoldersDialog()) );
++
+ #if USE_MULTIPLE_SHORTCUTS
+ 	decVolumeAct = new MyAction( this, "decrease_volume" );
+ 	decVolumeAct->setShortcuts( ActionsEditor::stringToShortcuts("9,/") );
+@@ -1832,6 +1838,7 @@
+ 	QIcon icset( Images::icon("volume") );
+ 	icset.addPixmap( Images::icon("mute"), QIcon::Normal, QIcon::On  );
+ 	muteAct->change( icset, tr("&Mute") );
++	mutedFoldersAct->change( Images::icon("folder_open"), tr("&Muted folders") );
+ 	decVolumeAct->change( Images::icon("audio_down"), tr("Volume &-") );
+ 	incVolumeAct->change( Images::icon("audio_up"), tr("Volume &+") );
+ 	decAudioDelayAct->change( Images::icon("delay_down"), tr("&Delay -") );
+@@ -2958,6 +2965,7 @@
+ 	audioMenu->addSeparator();
+ 	if (!pref->tablet_mode) {
+ 		audioMenu->addAction(muteAct);
++		audioMenu->addAction(mutedFoldersAct);
+ 		audioMenu->addSeparator();
+ 		audioMenu->addAction(decVolumeAct);
+ 		audioMenu->addAction(incVolumeAct);
+@@ -3169,6 +3177,20 @@
+ 	updateWidgets();
+ }
+ 
++void BaseGui::showMutedFoldersDialog() {
++	qDebug("BaseGui::showMutedFoldersDialog");
++
++	MutedFoldersDialog dialog(this);
++	dialog.setFolders(pref->muted_folders);
++
++	if (dialog.exec() == QDialog::Accepted) {
++		pref->muted_folders = dialog.folders();
++		pref->save();
++		qDebug("BaseGui::showMutedFoldersDialog: %d muted folder(s)",
++			pref->muted_folders.count());
++	}
++}
++
+ void BaseGui::showAudioEqualizer() {
+ 	showAudioEqualizer( !audio_equalizer->isVisible() );
+ }
+--- a/src/basegui.h
++++ b/src/basegui.h
+@@ -169,6 +169,8 @@
+ 	virtual void showVideoEqualizer(bool b);
+ 	virtual void showAudioEqualizer();
+ 	virtual void showAudioEqualizer(bool b);
++	//! Shows the dialog to manage the list of muted folders
++	void showMutedFoldersDialog();
+ #ifdef LOG_MPLAYER
+ 	virtual void showMplayerLog();
+ #endif
+@@ -526,6 +528,7 @@
+ 	// Menu Audio
+ 	MyAction * audioEqualizerAct;
+ 	MyAction * muteAct;
++	MyAction * mutedFoldersAct;
+ 	MyAction * decVolumeAct;
+ 	MyAction * incVolumeAct;
+ 	MyAction * decAudioDelayAct;
+--- a/src/core.cpp
++++ b/src/core.cpp
+@@ -83,6 +83,9 @@
+ 	just_unloaded_external_subs = false;
+ 	change_volume_after_unpause = false;
+ 
++	// The current file has not been muted by a muted folder
++	auto_muted = false;
++
+ #if DVDNAV_SUPPORT
+ 	dvdnav_title_is_menu = true; // Enabled by default for compatibility with previous versions of mplayer
+ #endif
+@@ -997,6 +1000,30 @@
+ 		// The zoom is reset anyway
+ 		resetMouseZoom();
+ 	}
++
++	// If the file is in a muted folder, it is opened muted
++	if (isInMutedFolder(file)) {
++		qDebug("Core::playNewFile: '%s' is in a muted folder, it will be opened muted",
++			file.toUtf8().constData());
++
++		bool is_muted = pref->global_volume ? pref->mute : mset.mute;
++
++		if (!is_muted) {
++			// Mute the file. It will be unmuted when a file that is not
++			// in a muted folder is opened.
++			auto_muted = true;
++			if (pref->global_volume) pref->mute = true; else mset.mute = true;
++		}
++		// If it was already muted, the mute is not ours, so it is not
++		// restored later.
++	} else {
++		// Restore the mute state, if it was changed because of a muted folder
++		if (auto_muted) {
++			auto_muted = false;
++			if (pref->global_volume) pref->mute = false; else mset.mute = false;
++		}
++	}
++
+ 	initPlaying(seek);
+ }
+ 
+@@ -4336,6 +4363,26 @@
+ 	}
+ }
+ 
++bool Core::isInMutedFolder(const QString & filename) {
++	if (pref->muted_folders.isEmpty()) return false;
++
++	// The folder that contains the file
++	QString dir = QDir::cleanPath( QFileInfo(filename).absolutePath() );
++
++	for (int n = 0; n < pref->muted_folders.count(); n++) {
++		QString folder = QDir::cleanPath( pref->muted_folders[n] );
++		if (folder.isEmpty()) continue;
++
++		// The file is in the folder...
++		if (dir == folder) return true;
++
++		// ...or in one of its subfolders
++		if (dir.startsWith(folder + "/")) return true;
++	}
++
++	return false;
++}
++
+ void Core::changeLetterbox(bool b) {
+ 	qDebug("Core::changeLetterbox: %d", b);
+ 
+--- a/src/core.h
++++ b/src/core.h
+@@ -325,6 +325,9 @@
+ 	void setMouseZoomMode(bool enabled);
+ 	//! Resets the zoom, without showing any message
+ 	void resetMouseZoom();
++	//! Returns true if the file is in one of the muted folders (or in one
++	//! of their subfolders)
++	bool isInMutedFolder(const QString & filename);
+ 
+ #ifdef BOOKMARKS
+ 	void nextBookmark();
+@@ -583,6 +586,9 @@
+ 	State _state;
+ 	bool change_volume_after_unpause;
+ 
++	//! True if the current file was muted because it's in a muted folder
++	bool auto_muted;
++
+ 	QString initial_subtitle;
+ 	int initial_second;
+ 
+--- a/src/preferences.cpp
++++ b/src/preferences.cpp
+@@ -745,6 +745,7 @@
+ 	set->setValue("global_volume", global_volume);
+ 	set->setValue("volume", volume);
+ 	set->setValue("mute", mute);
++	set->setValue("muted_folders", muted_folders);
+ 
+ 	set->setValue("global_audio_equalizer", global_audio_equalizer);
+ 	set->setValue("audio_equalizer", audio_equalizer);
+@@ -1338,6 +1339,7 @@
+ 	global_volume = set->value("global_volume", global_volume).toBool();
+ 	volume = set->value("volume", volume).toInt();
+ 	mute = set->value("mute", mute).toBool();
++	muted_folders = set->value("muted_folders", muted_folders).toStringList();
+ 
+ 	global_audio_equalizer = set->value("global_audio_equalizer", global_audio_equalizer).toBool();
+ 	audio_equalizer = set->value("audio_equalizer", audio_equalizer).toList();
+--- a/src/preferences.h
++++ b/src/preferences.h
+@@ -145,6 +145,9 @@
+ 	int volume;
+ 	bool mute;
+ 
++	//! Folders whose files are opened muted
++	QStringList muted_folders;
++
+ 	// Global equalizer
+ 	bool global_audio_equalizer;
+ 	AudioEqualizerList audio_equalizer;
+--- a/src/smplayer.pro
++++ b/src/smplayer.pro
+@@ -226,6 +226,7 @@
+ 	prefnetwork.h \
+ 	filepropertiesdialog.h \
+ 	multilineinputdialog.h \
++	mutedfoldersdialog.h \
+ 	playlist.h \
+ 	playlistdock.h \
+ 	verticaltext.h \
+@@ -326,6 +327,7 @@
+ 	prefnetwork.cpp \
+ 	filepropertiesdialog.cpp \
+ 	multilineinputdialog.cpp \
++	mutedfoldersdialog.cpp \
+ 	playlist.cpp \
+ 	playlistdock.cpp \
+ 	verticaltext.cpp \
+--- /dev/null
++++ b/src/mutedfoldersdialog.cpp
+@@ -0,0 +1,126 @@
++/*  smplayer, GUI front-end for mplayer.
++    Copyright (C) 2006-2021 Ricardo Villalba <ricardo@smplayer.info>
++
++    This program is free software; you can redistribute it and/or modify
++    it under the terms of the GNU General Public License as published by
++    the Free Software Foundation; either version 2 of the License, or
++    (at your option) any later version.
++
++    This program is distributed in the hope that it will be useful,
++    but WITHOUT ANY WARRANTY; without even the implied warranty of
++    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++    GNU General Public License for more details.
++
++    You should have received a copy of the GNU General Public License
++    along with this program; if not, write to the Free Software
++    Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1307  USA
++*/
++
++#include "mutedfoldersdialog.h"
++
++#include <QListWidget>
++#include <QPushButton>
++#include <QLabel>
++#include <QVBoxLayout>
++#include <QHBoxLayout>
++#include <QDialogButtonBox>
++#include <QFileDialog>
++#include <QDir>
++#include <QFileInfo>
++
++#include "images.h"
++
++MutedFoldersDialog::MutedFoldersDialog(QWidget* parent, Qt::WindowFlags f)
++	: QDialog(parent, f)
++{
++	setWindowTitle( tr("Muted folders") );
++
++	list = new QListWidget(this);
++	list->setSelectionMode(QAbstractItemView::SingleSelection);
++
++	add_button = new QPushButton( Images::icon("folder_open"), tr("&Add folder"), this );
++	add_button->setToolTip( tr("Add a folder to the list of muted folders") );
++
++	remove_button = new QPushButton( Images::icon("delete"), tr("&Remove folder"), this );
++	remove_button->setToolTip( tr("Remove the selected folder from the list of muted folders") );
++
++	QVBoxLayout * buttons_layout = new QVBoxLayout;
++	buttons_layout->addWidget(add_button);
++	buttons_layout->addWidget(remove_button);
++	buttons_layout->addStretch();
++
++	QHBoxLayout * lists_layout = new QHBoxLayout;
++	lists_layout->addWidget(list);
++	lists_layout->addLayout(buttons_layout);
++
++	QDialogButtonBox * buttonBox =
++		new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
++
++	QLabel * info = new QLabel(
++		tr("The files of these folders, and of their subfolders, will be opened muted."), this);
++	info->setWordWrap(true);
++
++	QVBoxLayout * layout = new QVBoxLayout(this);
++	layout->addWidget(info);
++	layout->addLayout(lists_layout);
++	layout->addWidget(buttonBox);
++
++	connect(add_button, SIGNAL(clicked()), this, SLOT(addFolder()));
++	connect(remove_button, SIGNAL(clicked()), this, SLOT(removeFolder()));
++	connect(buttonBox, SIGNAL(accepted()), this, SLOT(accept()));
++	connect(buttonBox, SIGNAL(rejected()), this, SLOT(reject()));
++}
++
++MutedFoldersDialog::~MutedFoldersDialog() {
++}
++
++void MutedFoldersDialog::setFolders(const QStringList & folders) {
++	list->clear();
++
++	for (int n = 0; n < folders.count(); n++) {
++		QString folder = folders[n];
++		if (folder.isEmpty()) continue;
++		list->addItem(folder);
++	}
++}
++
++QStringList MutedFoldersDialog::folders() {
++	QStringList folders;
++
++	for (int n = 0; n < list->count(); n++) {
++		QString folder = list->item(n)->text();
++		if (!folder.isEmpty()) folders << folder;
++	}
++
++	return folders;
++}
++
++void MutedFoldersDialog::addFolder() {
++	QString dir = QFileDialog::getExistingDirectory(
++		this, tr("Select the folder to mute"), QDir::homePath());
++
++	if (dir.isEmpty()) return;
++
++	// Store the folder in a normalized way
++	QString folder = QDir::cleanPath( QFileInfo(dir).absoluteFilePath() );
++
++	// Don't add the same folder twice
++	for (int n = 0; n < list->count(); n++) {
++		if (list->item(n)->text() == folder) {
++			qDebug("MutedFoldersDialog::addFolder: the folder is already in the list");
++			return;
++		}
++	}
++
++	list->addItem(folder);
++}
++
++void MutedFoldersDialog::removeFolder() {
++	int row = list->currentRow();
++
++	if (row < 0) return;
++
++	list->takeItem(row);
++}
++
++#include "moc_mutedfoldersdialog.cpp"
+--- /dev/null
++++ b/src/mutedfoldersdialog.h
+@@ -0,0 +1,55 @@
++/*  smplayer, GUI front-end for mplayer.
++    Copyright (C) 2006-2021 Ricardo Villalba <ricardo@smplayer.info>
++
++    This program is free software; you can redistribute it and/or modify
++    it under the terms of the GNU General Public License as published by
++    the Free Software Foundation; either version 2 of the License, or
++    (at your option) any later version.
++
++    This program is distributed in the hope that it will be useful,
++    but WITHOUT ANY WARRANTY; without even the implied warranty of
++    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++    GNU General Public License for more details.
++
++    You should have received a copy of the GNU General Public License
++    along with this program; if not, write to the Free Software
++    Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1307  USA
++*/
++
++#ifndef MUTEDFOLDERSDIALOG_H
++#define MUTEDFOLDERSDIALOG_H
++
++#include <QDialog>
++#include <QStringList>
++
++class QListWidget;
++class QPushButton;
++
++class MutedFoldersDialog : public QDialog
++{
++	Q_OBJECT
++
++public:
++	MutedFoldersDialog(QWidget* parent = 0, Qt::WindowFlags f = QFlag(0));
++	~MutedFoldersDialog();
++
++	//! Sets the list of muted folders
++	void setFolders(const QStringList & folders);
++
++	//! Returns the list of muted folders
++	QStringList folders();
++
++private slots:
++	//! Adds a new folder to the list
++	void addFolder();
++
++	//! Removes the selected folder from the list
++	void removeFolder();
++
++protected:
++	QListWidget * list;
++	QPushButton * add_button;
++	QPushButton * remove_button;
++};
++
++#endif

@@ -1,0 +1,99 @@
+Description: Do not let the mute of a muted folder affect the other files
+ The "Muted folders" option (patch 6) muted the files that are opened from
+ a muted folder, but it used the global mute state to do it.  Because of
+ that, the mute could remain active when the next file (from a folder that
+ is not muted) was opened, so that file was muted too.
+ .
+ Now the mute of a muted folder is not a global state anymore: the player
+ is simply started muted when the file that is being opened is in a muted
+ folder.  The mute state of the user is not touched at all, so the files
+ that are opened from other folders are never muted because of a muted
+ folder.
+Author: smplayer-fixes
+---
+--- a/src/core.cpp
++++ b/src/core.cpp
+@@ -83,9 +83,6 @@
+ 	just_unloaded_external_subs = false;
+ 	change_volume_after_unpause = false;
+ 
+-	// The current file has not been muted by a muted folder
+-	auto_muted = false;
+-
+ #if DVDNAV_SUPPORT
+ 	dvdnav_title_is_menu = true; // Enabled by default for compatibility with previous versions of mplayer
+ #endif
+@@ -1001,29 +998,6 @@
+ 		resetMouseZoom();
+ 	}
+ 
+-	// If the file is in a muted folder, it is opened muted
+-	if (isInMutedFolder(file)) {
+-		qDebug("Core::playNewFile: '%s' is in a muted folder, it will be opened muted",
+-			file.toUtf8().constData());
+-
+-		bool is_muted = pref->global_volume ? pref->mute : mset.mute;
+-
+-		if (!is_muted) {
+-			// Mute the file. It will be unmuted when a file that is not
+-			// in a muted folder is opened.
+-			auto_muted = true;
+-			if (pref->global_volume) pref->mute = true; else mset.mute = true;
+-		}
+-		// If it was already muted, the mute is not ours, so it is not
+-		// restored later.
+-	} else {
+-		// Restore the mute state, if it was changed because of a muted folder
+-		if (auto_muted) {
+-			auto_muted = false;
+-			if (pref->global_volume) pref->mute = false; else mset.mute = false;
+-		}
+-	}
+-
+ 	initPlaying(seek);
+ }
+ 
+@@ -2155,7 +2129,7 @@
+ 		proc->setOption("volume", QString::number(vol));
+ 	}
+ 
+-	if (pref->mute) {
++	if (pref->mute || isMutedFolderFile()) {
+ 		proc->setOption("mute");
+ 	}
+ 
+@@ -4363,6 +4337,12 @@
+ 	}
+ }
+ 
++bool Core::isMutedFolderFile() {
++	if (mdat.type != TYPE_FILE) return false;
++
++	return isInMutedFolder(mdat.filename);
++}
++
+ bool Core::isInMutedFolder(const QString & filename) {
+ 	if (pref->muted_folders.isEmpty()) return false;
+ 
+--- a/src/core.h
++++ b/src/core.h
+@@ -325,6 +325,9 @@
+ 	void setMouseZoomMode(bool enabled);
+ 	//! Resets the zoom, without showing any message
+ 	void resetMouseZoom();
++	//! Returns true if the file that is being played is in one of the
++	//! muted folders (or in one of their subfolders)
++	bool isMutedFolderFile();
+ 	//! Returns true if the file is in one of the muted folders (or in one
+ 	//! of their subfolders)
+ 	bool isInMutedFolder(const QString & filename);
+@@ -586,9 +589,6 @@
+ 	State _state;
+ 	bool change_volume_after_unpause;
+ 
+-	//! True if the current file was muted because it's in a muted folder
+-	bool auto_muted;
+-
+ 	QString initial_subtitle;
+ 	int initial_second;
+ 

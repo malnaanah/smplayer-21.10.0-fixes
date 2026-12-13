@@ -1,0 +1,224 @@
+Description: Add a "Mouse zoom" toggle action to activate the zoom at the mouse cursor
+ The user can now activate and deactivate the "mouse zoom" mode with a
+ toggle button, instead of changing the "Mouse wheel function" option of
+ the preferences.
+ .
+ The new action:
+   - is a normal action of the main window, so it can be added to the
+     toolbars through the toolbar editor;
+   - has the "mouse" icon (mouse.png);
+   - is a toggle button (checkable);
+   - resets the zoom when the mode is deactivated;
+   - is also available in the Video > Zoom menu.
+ .
+ When the mode is activated, the mouse wheel zoom is used (the zoom is
+ centered on the mouse cursor) and the video can be moved (panned) with the
+ left mouse button.  The middle mouse button keeps its normal click action,
+ and the window is not dragged with the left button while the video is
+ being panned.
+ .
+ A left click (press and release without moving the mouse) keeps its normal
+ function, so it is still possible to play/pause the video by clicking on
+ it.
+ .
+ When the mode is deactivated, the zoom is reset to the default value
+ (100%) and the function of the mouse wheel is set to "Media seeking".
+ .
+ The mode is also turned off (and the zoom is reset) when a new video file
+ is opened, so that the next video is not zoomed.
+Author: smplayer-fixes
+---
+--- a/src/basegui.cpp
++++ b/src/basegui.cpp
+@@ -1021,6 +1021,10 @@ void BaseGui::createActions() {
+ 	autoZoom235Act = new MyAction(Qt::SHIFT | Qt::Key_S, this, "zoom_235");
+ 	connect( autoZoom235Act, SIGNAL(triggered()), core, SLOT(autoZoomFor235()) );
+ 
++	mouseZoomAct = new MyAction( this, "mouse_zoom" );
++	mouseZoomAct->setCheckable( true );
++	connect( mouseZoomAct, SIGNAL(toggled(bool)),
++			 core, SLOT(setMouseZoomMode(bool)) );
+ 
+ 	// Actions not in menus or buttons
+ 	// Volume 2
+@@ -1504,6 +1508,7 @@ void BaseGui::setActionsEnabled(bool b) {
+ 	autoZoomAct->setEnabled(b);
+ 	autoZoom169Act->setEnabled(b);
+ 	autoZoom235Act->setEnabled(b);
++	mouseZoomAct->setEnabled(b);
+ 
+ #if DVDNAV_SUPPORT
+ 	dvdnavUpAct->setEnabled(b);
+@@ -1802,6 +1807,7 @@ void BaseGui::retranslateStrings() {
+ 	autoZoomAct->change( tr("&Auto zoom") );
+ 	autoZoom169Act->change( tr("Zoom for &16:9") );
+ 	autoZoom235Act->change( tr("Zoom for &2.35:1") );
++	mouseZoomAct->change( Images::icon("mouse"), tr("Mouse zoom") );
+ 	moveLeftAct->change( tr("Move &left") );
+ 	moveRightAct->change( tr("Move &right") );
+ 	moveUpAct->change( tr("Move &up") );
+@@ -2639,6 +2645,7 @@ void BaseGui::createMenus() {
+ 	zoom_menu = new QMenu(this);
+ 	zoom_menu->menuAction()->setObjectName("zoom_menu");
+ 	zoom_menu->addAction(resetZoomAct);
++	zoom_menu->addAction(mouseZoomAct);
+ 	zoom_menu->addSeparator();
+ 	zoom_menu->addAction(autoZoomAct);
+ 	zoom_menu->addAction(autoZoom169Act);
+@@ -4003,6 +4010,9 @@ void BaseGui::updateWidgets() {
+ 	// Stay on top
+ 	onTopActionGroup->setChecked( (int) pref->stay_on_top );
+ 
++	// Mouse zoom mode
++	mouseZoomAct->setChecked( pref->wheel_function == Preferences::Zoom );
++
+ 	// Flip
+ 	flipAct->setChecked( core->mset.flip );
+ 
+--- a/src/basegui.h
++++ b/src/basegui.h
+@@ -658,6 +658,7 @@ protected:
+ 	MyAction * autoZoomAct;
+ 	MyAction * autoZoom169Act;
+ 	MyAction * autoZoom235Act;
++	MyAction * mouseZoomAct;
+ 
+ 
+ 	// OSD Action Group 
+--- a/src/core.cpp
++++ b/src/core.cpp
+@@ -987,6 +987,16 @@ void Core::playNewFile(QString file, int seek) {
+ 	/* initializeMenus(); */
+ 
+ 	qDebug("Core::playNewFile: volume: %d, old_volume: %d", mset.volume, old_volume);
++
++	// A new file is opened: the mouse zoom mode is turned off and the
++	// zoom is reset
++	if (pref->wheel_function == Preferences::Zoom) {
++		// The mouse zoom mode was on, so it is turned off
++		setMouseZoomMode(false);
++	} else {
++		// The zoom is reset anyway
++		resetMouseZoom();
++	}
+ 	initPlaying(seek);
+ }
+ 
+@@ -4311,6 +4321,31 @@ void Core::nextWheelFunction() {
+ 	displayMessage(m);
+ }
+ 
++void Core::setMouseZoomMode(bool enabled) {
++	qDebug("Core::setMouseZoomMode: %d", enabled);
++	if (enabled) {
++		// Activate the "zoom at the mouse cursor" mode (see patch 1):
++		// the mouse wheel zooms the video
++		pref->wheel_function = Preferences::Zoom;
++		displayMessage( tr("Mouse zoom mode enabled") );
++	} else {
++		// Deactivate the "zoom at the mouse cursor" mode: the mouse wheel
++		// goes back to the media seeking function and the zoom is reset
++		pref->wheel_function = Preferences::Seeking;
++		resetMouseZoom();
++	}
++}
++
++//! Resets the zoom, without showing any message
++void Core::resetMouseZoom() {
++	qDebug("Core::resetMouseZoom");
++
++	if (mset.zoom_factor != 1.0) {
++		mset.zoom_factor = 1.0;
++		mplayerwindow->setZoom(1.0);
++	}
++}
++
+ void Core::changeLetterbox(bool b) {
+ 	qDebug("Core::changeLetterbox: %d", b);
+ 
+--- a/src/core.h
++++ b/src/core.h
+@@ -326,6 +326,9 @@ public slots:
+ 	void changeOSD(int);
+ 	void nextOSD();
+ 	void nextWheelFunction();
++	void setMouseZoomMode(bool enabled);
++	//! Resets the zoom, without showing any message
++	void resetMouseZoom();
+ 
+ #ifdef BOOKMARKS
+ 	void nextBookmark();
+--- a/src/mplayerwindow.cpp
++++ b/src/mplayerwindow.cpp
+@@ -337,8 +337,8 @@ void MplayerWindow::updateVideoWindow()
+ 
+ 
+ void MplayerWindow::mousePressEvent( QMouseEvent * e) {
+-	if ((e->button() == Qt::MiddleButton) && isZoomMode()) {
+-		// In zoom mode the middle button is used to move (pan) the video
++	if ((e->button() == Qt::LeftButton) && isZoomMode()) {
++		// In zoom mode the left button is used to move (pan) the video
+ 		qDebug("MplayerWindow::mousePressEvent: starting to pan the video");
+ 		e->accept();
+ 		panning = true;
+@@ -370,6 +370,14 @@ void MplayerWindow::mouseReleaseEvent( QMouseEvent * e) {
+ 
+ 	if (e->button() == Qt::LeftButton) {
+ 		e->accept();
++		if (panning) {
++			// The video was moved with the left button, so it's not a click
++			panning = false;
++			if (pan_moved) {
++				double_clicked = false;
++				return;
++			}
++		}
+ 		if (delay_left_click) {
+ 			if (!double_clicked) left_click_timer->start();
+ 			double_clicked = false;
+@@ -380,13 +388,7 @@ void MplayerWindow::mouseReleaseEvent( QMouseEvent * e) {
+ 	else
+ 	if (e->button() == Qt::MiddleButton) {
+ 		e->accept();
+-		if (panning) {
+-			// The video was moved with the middle button, so it's not a click
+-			panning = false;
+-			if (!pan_moved) emit middleClicked();
+-		} else {
+-			emit middleClicked();
+-		}
++		emit middleClicked();
+ 	}
+ 	else
+ 	if (e->button() == Qt::XButton1) {
+@@ -476,7 +478,9 @@ bool MplayerWindow::eventFilter( QObject * object, QEvent * event ) {
+     }
+ 
+     if (type == QEvent::MouseButtonPress) {
+-        if (mouseEvent->button() != Qt::LeftButton) {
++        // In zoom mode the left button moves (pans) the video instead of
++        // dragging the window, so the window dragging is not started.
++        if (mouseEvent->button() != Qt::LeftButton || isZoomMode()) {
+             drag_state = NOT_DRAGGING;
+             return false;
+         }
+--- a/src/mplayerwindow.h
++++ b/src/mplayerwindow.h
+@@ -83,7 +83,7 @@ public:
+ 	double zoom();
+ 
+ 	//! Returns true if the mouse wheel is configured to zoom the video.
+-	/*! In that mode the middle mouse button is used to move the video. */
++	/*! In that mode the left mouse button is used to move the video. */
+ 	bool isZoomMode();
+ 
+ 	void allowVideoMovement(bool b) { allow_video_movement = b; };
+@@ -185,7 +185,7 @@ protected:
+ 	int orig_x, orig_y;
+ 	int orig_width, orig_height;
+ 
+-	// Moving the video with the middle mouse button (zoom mode)
++	// Moving the video with the left mouse button (zoom mode)
+ 	bool panning;
+ 	QPoint pan_pos;
+ 	bool pan_moved;

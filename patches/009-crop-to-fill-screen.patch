@@ -1,0 +1,55 @@
+Description: Rename "Auto zoom" to "Crop to fill screen" and make it a toggle
+  The "Auto zoom" option of the Video > Zoom menu is renamed to "Crop to fill"
+  screen" and now uses the "next_aspect" icon.  It is turned into an on/off
+  toggle action, so that when its icon is added to a toolbar it is shown as a
+  toggle button.  When it is turned on, the video is zoomed to fill the screen
+  (the former auto zoom behaviour); when it is turned off, the zoom is reset
+  to 1:1.
+Author: smplayer-fixes
+---
+--- a/src/basegui.h	2026-10-25 00:08:59.053223797 +0300
++++ b/src/basegui.h	2026-10-25 00:09:21.566973387 +0300
+@@ -200,6 +200,7 @@
+ 	virtual void changeStayOnTop(int);
+ 	virtual void checkStayOnTop(Core::State);
+ 	void toggleStayOnTop();
++	void toggleCropToFillScreen(bool checked);
+ 
+ 	void setForceCloseOnFinish(int n) { arg_close_on_finish = n; };
+ 	int forceCloseOnFinish() { return arg_close_on_finish; };
+---
+--- a/src/basegui.cpp	2026-10-25 00:08:59.053223797 +0300
++++ b/src/basegui.cpp	2026-10-25 00:09:21.598974441 +0300
+@@ -1019,7 +1019,8 @@
+ 	connect( resetZoomAct, SIGNAL(triggered()), core, SLOT(resetZoom()) );
+ 
+ 	autoZoomAct = new MyAction(Qt::SHIFT | Qt::Key_W, this, "auto_zoom");
+-	connect( autoZoomAct, SIGNAL(triggered()), core, SLOT(autoZoom()) );
++	autoZoomAct->setCheckable(true);
++	connect( autoZoomAct, SIGNAL(toggled(bool)), this, SLOT(toggleCropToFillScreen(bool)) );
+ 
+ 	autoZoom169Act = new MyAction(Qt::SHIFT | Qt::Key_A, this, "zoom_169");
+ 	connect( autoZoom169Act, SIGNAL(triggered()), core, SLOT(autoZoomFor169()) );
+@@ -1810,7 +1811,7 @@
+ 	decZoomAct->change( tr("Zoom &-") );
+ 	incZoomAct->change( tr("Zoom &+") );
+ 	resetZoomAct->change( Images::icon("next_aspect"), tr("&Reset zoom") );
+-	autoZoomAct->change( tr("&Auto zoom") );
++	autoZoomAct->change( Images::icon("next_aspect"), tr("&Crop to fill screen") );
+ 	autoZoom169Act->change( tr("Zoom for &16:9") );
+ 	autoZoom235Act->change( tr("Zoom for &2.35:1") );
+ 	mouseZoomAct->change( Images::icon("mouse"), tr("Mouse zoom") );
+@@ -5786,6 +5787,13 @@
+ 		changeStayOnTop(Preferences::AlwaysOnTop);
+ }
+ 
++void BaseGui::toggleCropToFillScreen(bool checked) {
++	if (checked)
++		core->autoZoom();
++	else
++		core->resetZoom();
++}
++
+ // Called when a new window (equalizer, preferences..) is opened.
+ void BaseGui::exitFullscreenIfNeeded() {
+ 	/*

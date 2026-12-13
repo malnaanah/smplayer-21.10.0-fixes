@@ -1,0 +1,108 @@
+Description: Add a search filter to the "Available actions" list of the toolbar editor
+ The toolbar editor (Tools > Toolbars editor) shows a long list of
+ available actions.  Now a text box is placed over that list, and only the
+ actions whose name contains the typed text are shown.  The text is
+ matched against the name of the action and against its internal name
+ (the name in parentheses), and it is not case sensitive.
+ .
+ If the text box is empty, all the actions are shown, as before.  The
+ text box can also be cleared with the small button at its right.
+Author: smplayer-fixes
+---
+--- a/src/toolbareditor.cpp
++++ b/src/toolbareditor.cpp
+@@ -109,6 +109,7 @@
+ void ToolbarEditor::setAllActions(QList<QAction *> actions_list) {
+ 	populateList(all_actions_list, actions_list, false);
+ 	all_actions_copy = actions_list;
++	filterActions(filter_edit->text());
+ }
+ 
+ void ToolbarEditor::setActiveActions(QList<QAction *> actions_list) {
+@@ -222,6 +223,9 @@
+ 		}
+ 	}
+ 	setActiveActions(actions);
++
++	// Apply the filter again, the list of actions has been rebuilt
++	filterActions(filter_edit->text());
+ }
+ 
+ QStringList ToolbarEditor::activeActionsToStringList() {
+@@ -249,6 +253,24 @@
+ 	}
+ }
+ 
++void ToolbarEditor::on_filter_edit_textChanged(const QString & text) {
++	qDebug("ToolbarEditor::on_filter_edit_textChanged: '%s'", text.toUtf8().constData());
++	filterActions(text);
++}
++
++void ToolbarEditor::filterActions(const QString & text) {
++	// Show only the actions whose name contains the given text.
++	// If the text is empty, all the actions are shown.
++	for (int n = 0; n < all_actions_list->count(); n++) {
++		QListWidgetItem * item = all_actions_list->item(n);
++		bool found = true;
++		if (!text.isEmpty()) {
++			found = item->text().contains(text, Qt::CaseInsensitive);
++		}
++		item->setHidden(!found);
++	}
++}
++
+ QString ToolbarEditor::fixname(const QString & name, const QString & action_name) {
+ 	QString s = name;
+ 	s = s.replace("&", "");
+--- a/src/toolbareditor.h
++++ b/src/toolbareditor.h
+@@ -63,6 +63,8 @@
+ 	void restoreDefaults();
+ 	void checkRowsAllList(int currentRow);
+ 	void checkRowsActiveList(int currentRow);
++	//! Called when the text of the filter box changes
++	void on_filter_edit_textChanged(const QString & text);
+ 
+ protected:
+ 	static QAction * findAction(QString s, QList<QAction *> actions_list);
+@@ -72,6 +74,10 @@
+ 
+ 	static QString fixname(const QString & name, const QString & action_name);
+ 
++	//! Shows only the available actions whose name contains \a text.
++	//! If \a text is empty, all the actions are shown.
++	void filterActions(const QString & text);
++
+ 	QList<QAction *> all_actions_copy;
+ 	QStringList default_actions;
+ };
+--- a/src/toolbareditor.ui
++++ b/src/toolbareditor.ui
+@@ -27,6 +27,19 @@
+       </widget>
+      </item>
+      <item>
++      <widget class="QLineEdit" name="filter_edit">
++       <property name="toolTip">
++        <string>Type some text to show only the actions that contain it</string>
++       </property>
++       <property name="placeholderText">
++        <string>Search actions...</string>
++       </property>
++       <property name="clearButtonEnabled">
++        <bool>true</bool>
++       </property>
++      </widget>
++     </item>
++     <item>
+       <widget class="QListWidget" name="all_actions_list"/>
+      </item>
+     </layout>
+@@ -186,6 +199,7 @@
+   </layout>
+  </widget>
+  <tabstops>
++  <tabstop>filter_edit</tabstop>
+   <tabstop>all_actions_list</tabstop>
+   <tabstop>active_actions_list</tabstop>
+   <tabstop>left_button</tabstop>
