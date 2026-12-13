@@ -266,5 +266,9 @@ rm -f "$BUILD_DIR/$APPIMAGE_NAME"
 
 [ -f "$BUILD_DIR/$APPIMAGE_NAME" ] || die "The AppImage was not created"
 
+# The AppDir is only an intermediate step.  It can be recreated from the
+# AppImage with "./SMPlayer-21.10.0-fixes-x86_64.AppImage --appimage-extract".
+rm -rf "$WORK_DIR"
+
 say "Done. The AppImage is in $BUILD_DIR:"
 ls -l "$BUILD_DIR/$APPIMAGE_NAME"

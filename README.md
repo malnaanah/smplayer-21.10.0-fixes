@@ -23,6 +23,11 @@ The packages built from these patches are published in the
 The `.deb` packages keep the same name and version as the original Ubuntu
 ones.  The AppImage needs `mpv` or `mplayer` installed on the system.
 
+Note: GitHub replaces the `~` character when naming the assets of a release,
+so the downloaded `.deb` files are named `smplayer_21.10.0.ds0-1_amd64.deb`
+and `smplayer-l10n_21.10.0.ds0-1_all.deb`.  The contents and the package
+names are not affected.
+
 ## Patches
 
 | # | Patch | Description |
