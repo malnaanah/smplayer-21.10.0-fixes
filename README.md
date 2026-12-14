@@ -1,15 +1,18 @@
 # SMPlayer 21.10.0 with fixes
 
-This repository contains a set of patches that add a few fixes and features
-on top of the SMPlayer 21.10.0 source package of Ubuntu 22.04 (jammy), and
-the scripts that build the Debian packages and a portable AppImage from
-those sources.
+This repository contains the source code of SMPlayer 21.10.0 (the source
+package of Ubuntu 22.04, jammy), a set of patches that add a few fixes and
+features on top of it, and the scripts that build the Debian packages and a
+portable AppImage from those sources.
 
-The source code itself is **not** kept in this repository: `build.sh`
-downloads the pristine source package from the distribution repository
-(`apt-get source smplayer`), applies the patches found in `patches/` and
-builds the packages.  That way the patches stay independent from the source
-code and can be applied on top of the original Debian/Ubuntu package.
+The source code is in the `smplayer-21.10.0~ds0/` folder, in the same state
+as the original Debian source package (the patches of the distribution and
+the patches of this repository are applied during the build).  The patches
+of this project are kept separately in `patches/`, and `build.sh` installs
+them into the Debian packaging before building, so they stay independent
+from the source code and can be applied on top of the original
+Debian/Ubuntu package.  If the source folder is missing, `build.sh`
+downloads it from the distribution repository with `apt-get source smplayer`.
 
 ## Downloads
 
@@ -58,9 +61,9 @@ locally into `build/deps`, so no root privileges are needed for them.
 ./build.sh
 ```
 
-The script downloads the source package when it is missing, installs the
-patches into `debian/patches`, builds the packages with
-`dpkg-buildpackage` and copies them into `build/`.
+The script uses the source code of `smplayer-21.10.0~ds0/` (downloading it
+when it is missing), installs the patches into `debian/patches`, builds the
+packages with `dpkg-buildpackage` and copies them into `build/`.
 
 Options:
 

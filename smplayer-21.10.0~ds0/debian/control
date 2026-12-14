@@ -1,0 +1,63 @@
+Source: smplayer
+Section: video
+Priority: optional
+Maintainer: Debian Multimedia Maintainers <debian-multimedia@lists.debian.org>
+Uploaders:
+ Reinhard Tartler <siretart@tauware.de>,
+ Mateusz Łukasik <mati75@linuxmint.pl>,
+ Alf Gaida <agaida@siduction.org>
+Build-Depends:
+ debhelper-compat (= 13),
+ qtbase5-dev,
+ qtbase5-private-dev,
+ qt5-qmake,
+ qt5-qmake:native,
+ qtscript5-dev,
+ qttools5-dev-tools,
+ zlib1g-dev
+Standards-Version: 4.6.0
+Homepage: http://smplayer.sourceforge.net/
+Vcs-Git: https://salsa.debian.org/multimedia-team/smplayer.git
+Vcs-Browser: https://salsa.debian.org/multimedia-team/smplayer
+Rules-Requires-Root: no
+
+Package: smplayer
+Architecture: any
+Depends:
+ mpv | mplayer,
+ ${misc:Depends},
+ ${shlibs:Depends}
+Recommends:
+ smplayer-themes,
+ smplayer-l10n
+Description: Complete front-end for MPlayer and mpv
+ Qt5 front-end for mplayer and forks, with basic features like playing
+ videos, DVDs, and VCDs to more advanced features like support
+ for MPlayer filters and more. One of the most interesting features
+ of SMPlayer: it remembers the settings of all files you play.
+ So you start to watch a movie but you have to leave... don't
+ worry, when you open that movie again it will resume at the same
+ point you left it, and with the same settings: audio track,
+ subtitles, volume...
+
+Package: smplayer-l10n
+Architecture: all
+Section: localization
+Depends:
+ smplayer (>= ${source:Version}),
+ ${misc:Depends}
+Replaces:
+ smplayer-translations (<< 14.3.0)
+Breaks:
+ smplayer-translations (<< 14.3.0)
+Description: Complete front-end for MPlayer and mpv - translation files
+ Qt5 front-end for mplayer and forks, with basic features like playing
+ videos, DVDs, and VCDs to more advanced features like support
+ for MPlayer filters and more. One of the most interesting features
+ of SMPlayer: it remembers the settings of all files you play.
+ So you start to watch a movie but you have to leave... don't
+ worry, when you open that movie again it will resume at the same
+ point you left it, and with the same settings: audio track,
+ subtitles, volume...
+ .
+ This package contains translation files.

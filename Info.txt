@@ -16,9 +16,11 @@ stored in the "patches" folder and are installed into "debian/patches" by
 build.sh, so they are applied automatically by dpkg-buildpackage.
 
 The patches are numbered from 1 to 10 (see the PATCH sections below).  They
-are independent from the source code: the source package is downloaded by
-build.sh and the patches are applied on top of it, so this folder and the
-patches can be published and updated without storing the source code.
+are stored separately from the source code (in the "patches" folder) and are
+applied on top of it by build.sh, but the source code itself is also part of
+this folder, in the "smplayer-21.10.0~ds0" directory, in the same state as
+the original Debian source package.  If that directory is missing, build.sh
+downloads it again with "apt-get source smplayer".
 
 The tenth patch sets the default user interface of the application to the
 local user interface settings of the author of these packages (the toolbar
@@ -455,10 +457,9 @@ playlist contents and the per-file settings are not.
 
 The script:
 
-  1. Downloads the source package from the distribution repository
-     (apt-get source smplayer) and unpacks it in the "smplayer-21.10.0~ds0"
-     folder (it is not kept in this folder, the script downloads it again
-     when it is needed).
+  1. Uses the source code of the "smplayer-21.10.0~ds0" folder.  If that
+     folder is missing, it downloads the source package from the
+     distribution repository (apt-get source smplayer) and unpacks it there.
   2. Copies the patches of the "patches" folder into debian/patches and
      adds them to debian/patches/series.
   3. Checks the build dependencies.  qtbase5-private-dev and
@@ -498,6 +499,9 @@ The log of the AppImage build is kept in build/logs/build-appimage.log.
   README.md                Short description of the project and the patches.
   build.sh                 The script that builds the Debian packages.
   build-appimage.sh        The script that builds the AppImage.
+  smplayer-21.10.0~ds0/    The source code, in the state of the original
+                           Debian source package (the patches are applied
+                           during the build).
   patches/                 The ten extra patches.
     001-zoom-at-mouse-cursor-and-pan-with-middle-button.patch  (patch 1)
     002-add-with-fixes-to-version-number.patch                 (patch 2)
@@ -510,8 +514,9 @@ The log of the AppImage build is kept in build/logs/build-appimage.log.
     009-crop-to-fill-screen.patch                              (patch 9)
     010-local-ui-settings.patch                                (patch 10)
 
-  The patches are kept separate from the source code.  The source package
-  is downloaded by build.sh and is not stored in this folder.
+  The patches are kept separate from the source code: the source code is
+  stored in its original state and the patches are applied on top of it
+  by build.sh (and by dpkg-buildpackage).
 
   Only the current version of each patch is kept in this folder.  While a
   patch is being revised, the previous versions are temporarily saved as
