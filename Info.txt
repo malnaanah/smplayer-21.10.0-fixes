@@ -494,7 +494,6 @@ The log of the AppImage build is kept in build/logs/build-appimage.log.
  Contents of this folder
 ================================================================================
 
-  Task.txt                 The task description.
   Info.txt                 This file.
   README.md                Short description of the project and the patches.
   build.sh                 The script that builds the Debian packages.

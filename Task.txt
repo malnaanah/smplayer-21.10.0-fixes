@@ -1,9 +1,0 @@
-* I want to store this smplayer fixes project in github.
-* Downlaod the related code from this distro repo.
-* In a new patch, take the UI settings (such as toolbar icons, and visible toolbars) from my local settings (except user recent opened files or per file settings).
-* Do not test the app UI interactively.
-* build the .deb packages.
-* build the .appimage package.
-* keep the patches separate from source code.
-* push and release in github to a new repo in my github account.
-
