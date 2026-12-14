@@ -66,9 +66,26 @@ fi
 
 # build.sh leaves the source tree clean (dpkg-source unapplies the patches
 # after the build), so the patches are applied again here for the AppImage
-# build.
+# build.  The original series file is restored when the script ends.
+SERIES="$SRC_DIR/debian/patches/series"
+SERIES_BACKUP="$(mktemp)"
+cp -f "$SERIES" "$SERIES_BACKUP" 2>/dev/null || true
+
+restore_tree() {
+	( cd "$SRC_DIR" && dpkg-source --after-build . ) >/dev/null 2>&1 || true
+	if [ -f "$SERIES_BACKUP" ]; then
+		cp -f "$SERIES_BACKUP" "$SERIES"
+		rm -f "$SERIES_BACKUP"
+	fi
+}
+trap restore_tree EXIT
+
 if ! grep -qxF "010-local-ui-settings.patch" "$SRC_DIR/.pc/applied-patches" 2>/dev/null; then
 	say "Applying the patches to the source tree"
+	for p in "$HERE"/patches/*.patch; do
+		name="$(basename "$p")"
+		grep -qxF "$name" "$SERIES" 2>/dev/null || echo "$name" >> "$SERIES"
+	done
 	( cd "$SRC_DIR" && dpkg-source --before-build . )
 fi
 

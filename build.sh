@@ -68,6 +68,18 @@ fi
 
 [ -f "$SRC_DIR/debian/rules" ] || die "$SRC_DIR does not look like a Debian source package"
 
+# The build adds the patches of this project to debian/patches/series.  The
+# original series file is saved here and restored when the script ends, so
+# that a source tree kept in a repository stays in its original state.
+SERIES="$SRC_DIR/debian/patches/series"
+SERIES_BACKUP="$(mktemp)"
+cp -f "$SERIES" "$SERIES_BACKUP" 2>/dev/null || : > "$SERIES_BACKUP"
+
+restore_series() {
+	cp -f "$SERIES_BACKUP" "$SERIES"
+	rm -f "$SERIES_BACKUP"
+}
+
 ###############################################################################
 # 2. Install our patches into the Debian packaging
 ###############################################################################
@@ -77,7 +89,6 @@ say "Installing the patches in debian/patches"
 mkdir -p "$SRC_DIR/debian/patches"
 cp -f "$PATCH_DIR"/*.patch "$SRC_DIR/debian/patches/"
 
-SERIES="$SRC_DIR/debian/patches/series"
 touch "$SERIES"
 
 # The names of our patches, in order (the shell sorts the glob).
@@ -95,7 +106,7 @@ fi
 # anymore (for instance when a patch has been renamed).
 STALE="$(mktemp)"
 OURS="$(mktemp)"
-trap 'rm -f "$STALE" "$OURS"' EXIT
+trap 'rm -f "$STALE" "$OURS"; restore_series' EXIT
 
 while IFS= read -r line || [ -n "$line" ]; do
 	trimmed="${line#"${line%%[![:space:]]*}"}"     # remove leading spaces
